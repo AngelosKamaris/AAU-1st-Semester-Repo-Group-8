@@ -1,6 +1,6 @@
-# Proof of Space — Stage 1
+# Proof of Space — Stages 1–2
 
-A single-challenge, untimed proof of space using truncated BLAKE2b.
+Stage 2 adds timed repetitions to the single-challenge BLAKE2b scheme.
 
 **Contents**
 1. [Group workflow](#1-group-workflow-mandatory-so-we-dont-mess-up-anything-)
@@ -9,6 +9,7 @@ A single-challenge, untimed proof of space using truncated BLAKE2b.
 4. [Plot and verification](#4-plot-and-verification)
 5. [Storage experiments](#5-storage-experiments)
 6. [Tests](#6-tests)
+7. [Timed multiple challenges](#7-timed-multiple-challenges)
 
 ---
 
@@ -155,11 +156,11 @@ Run from `Project/PoSpace` with Python 3:
 
 ```bash
 python main.py
-python main.py --n-bits 12 --challenges 20 --seed 1 --challenge-seed 42
+python main.py --stage 1 --n-bits 12 --trials 20 --seed 1 --challenge-seed 42
 ```
 
-Stage 1 verifies one untimed challenge per trial. `--challenges` controls the
-number of independent trials. `--seed` (also `--seed-f`) sets the public plot seed.
+Stage 1 verifies one untimed challenge per trial. `--trials` controls the
+number of trials. `--seed` (also `--seed-f`) sets the public plot seed.
 Omit `--challenge-seed` for OS-backed randomness.
 
 ## 4. Plot and verification
@@ -181,7 +182,7 @@ entries, a miss takes at most `N - S` hash evaluations; collisions can yield
 an earlier match.
 
 ```bash
-python main.py --prover partial --fraction 0.5 --challenges 20
+python main.py --stage 1 --prover partial --fraction 0.5 --trials 20
 python -m experiments.partial_storage --n-bits 12 --challenges 300
 python -m experiments.time_storage --n-bits 12 --challenges 300
 ```
@@ -194,3 +195,85 @@ The experiment modules measure individual untimed challenges. See the
 ```bash
 python -m unittest discover tests
 ```
+
+## 7. Timed multiple challenges
+
+Stage 2 is the default on this branch. The verifier publishes all 100 challenges
+together by default. The prover submits one batch of answers within 5 ms
+of publication. By default, every answer must be valid and the batch must
+arrive on time. Use `--threshold` to set the minimum valid answers and
+`--time-limit-ms` to set the window for the whole batch.
+
+```bash
+python main.py --stage 1
+python main.py --stage 2 --challenges 10 --time-limit-ms 5 --trials 300
+python main.py --stage 2 --challenges 20 --prover timestorage --fraction 0.5 --trials 300
+```
+
+Each trial samples a fresh batch on the same plot. The demo reports answer
+coverage, on-time submissions, accepted trials, and aggregate timing and work.
+It measures elapsed time until the local prover returns its batch. The supplied
+provers compute the answers sequentially inside that submission. An optional
+`--online-query-budget` caps the time/storage prover's search evaluations per miss.
+
+### Hellman chains
+
+The Hellman prover iterates the public hash for a fixed number of steps and
+retains each chain's starting input and endpoint. Because the hash can map
+different inputs to the same output, chains can merge. The endpoint index
+keeps all starts for a shared endpoint. When a challenge reaches a stored
+endpoint, the prover replays candidate chains and returns an input only if
+its hash equals the original challenge.
+
+The prover uses one Hellman table and the identity reduction because the
+hash outputs and inputs use the same domain. By default, it keeps chains
+that add coverage until every possible challenge appears in a stored chain.
+It reports the resulting packed storage relative to the honest plot.
+The result depends on the plot seed, chain length, and order of candidate
+starts. `--fraction` selects a fixed storage budget for comparison runs.
+An optional online query budget covers both endpoint search and chain replay.
+
+```bash
+python main.py --stage 2 --prover hellman --n-bits 12 --challenges 50 \
+  --chain-length 8 --trials 10 --challenge-seed 1
+```
+
+Full chain coverage means every challenge has a recoverable answer. The
+timed run also reports whether each batch met the deadline. A query cap
+can prevent recovery even when the answer is covered.
+
+### Measuring Hellman storage across plots
+
+Run `python -m experiments.hellman_storage` from `Project/PoSpace` with
+Matplotlib installed. It compares chains of 1, 4, 8, and 16 steps at
+N = 256, 4,096, and 65,536. It uses the same 12 plot seeds and the same
+25 random trials per batch size (10, 25, 50, and 100 challenges) for
+each chain length at a given N. It reports the mean and range of packed
+storage relative to the honest plot, plus proof acceptance within 5 ms.
+There is no online query cap.
+
+The chart is saved as `plots/hellman-full-coverage.png` and the per-seed
+measurements as `csv/hellman-full-coverage.csv` under
+`Project/Diagramms/PoSpace/`. Use `--seeds` or `--trials` to change
+the sample size. Use `--chain-length 2 4 8` to choose other lengths.
+
+### Comparing Stage 2 settings
+
+From `Project/PoSpace`, run `python -m experiments.thresholds` with Matplotlib
+installed. The experiment compares 10, 25, 50, and 100 challenges at
+N = 256, 4,096, and 65,536. It uses 100 trials per plot seed and three plot
+seeds per size. Each trial samples distinct numbers uniformly from the
+public hash outputs that have answers. All provers face the same sets.
+
+Each submission has the default 5 ms deadline. The attacks use 25%, 50%,
+and 75% of the honest plot's packed storage. Time/storage and Hellman
+have 128 online evaluations per challenge. Hellman chains use eight steps.
+Each bar shows the mean percentage of challenges answered correctly
+across all trials, including late submissions. A proof passes only if all
+answers are correct within the deadline. The experiment compares those
+pass rates to recommend a setting. Ties favor fewer challenges, then a
+smaller N.
+
+The plots are saved under `Project/Diagramms/PoSpace/plots/` as
+`correct-answers-partial-storage.png`, `correct-answers-time-storage.png`,
+and `correct-answers-hellman.png`.
