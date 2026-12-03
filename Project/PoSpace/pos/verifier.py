@@ -66,4 +66,8 @@ class Verifier:
                 within_deadline = False
             if not within_deadline:
                 return False
+        return self.check_answer(y, answer)
+
+    def check_answer(self, y: int, answer: Any) -> bool:
+        """Check answer validity independently of submission timing."""
         return self.scheme.is_valid(self.f, y, answer)

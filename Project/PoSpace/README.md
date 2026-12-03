@@ -9,7 +9,7 @@ Stage 2 adds timed repetitions to the single-challenge BLAKE2b scheme.
 4. [Plot and verification](#4-plot-and-verification)
 5. [Storage experiments](#5-storage-experiments)
 6. [Tests](#6-tests)
-7. [Timed repeated challenges](#7-timed-repeated-challenges)
+7. [Timed multiple challenges](#7-timed-multiple-challenges)
 
 ---
 
@@ -196,20 +196,41 @@ The experiment modules measure individual untimed challenges. See the
 python -m unittest discover tests
 ```
 
-## 7. Timed repeated challenges
+## 7. Timed multiple challenges
 
-Stage 2 is the default on this branch. A proof must pass all 100 challenges
-within 0.05 ms per answer by default. The first missing, invalid, or late
-answer rejects the trial. The deadline checks elapsed time when the local
-call returns; it does not interrupt the prover.
+Stage 2 is the default on this branch. The verifier publishes all 100 challenges
+together by default. The prover submits one batch of answers within 5 ms
+of publication. By default, every answer must be valid and the batch must
+arrive on time. Use `--threshold` to set the minimum valid answers and
+`--time-limit-ms` to set the window for the whole batch.
 
 ```bash
 python main.py --stage 1
-python main.py --stage 2 --challenges 10 --time-limit-ms 0.05 --trials 300
+python main.py --stage 2 --challenges 10 --time-limit-ms 5 --trials 300
 python main.py --stage 2 --challenges 20 --prover timestorage --fraction 0.5 --trials 300
 ```
 
-Use `--trials` to compare acceptance rates on the same plot. An optional
-`--online-query-budget` caps the time/storage prover's search evaluations
-per missed lookup. Timing depends on machine load and is not a measure of
-how much data a prover stored.
+Each trial samples a fresh batch on the same plot. The demo reports answer
+coverage, on-time submissions, accepted trials, and aggregate timing and work.
+It measures elapsed time until the local prover returns its batch. The supplied
+provers compute the answers sequentially inside that submission. An optional
+`--online-query-budget` caps the time/storage prover's search evaluations per miss.
+
+### Comparing Stage 2 settings
+
+From `Project/PoSpace`, run `python -m experiments.thresholds` with Matplotlib
+installed. The experiment compares 10, 25, 50, and 100 challenges at
+N = 256, 4,096, and 65,536. It uses 100 trials per plot seed and three plot
+seeds per size. Each trial samples distinct numbers uniformly from the
+public hash outputs that have answers. All provers face the same sets.
+
+Each submission has the default 5 ms deadline. Both attacks are tested with
+25%, 50%, and 75% of the plot retained. The time/storage prover can use
+128 evaluations per missed lookup. Each bar shows the mean percentage
+of challenges the prover answered correctly across all trials, including
+late submissions. A proof passes only if all answers are correct within the
+deadline. The experiment compares those pass rates to recommend a
+setting. Ties favor fewer challenges, then a smaller N.
+
+The two plots are saved under `Project/Diagramms/PoSpace/plots/` as
+`correct-answers-partial-storage.png` and `correct-answers-time-storage.png`.

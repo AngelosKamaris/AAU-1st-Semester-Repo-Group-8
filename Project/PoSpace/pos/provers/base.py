@@ -29,6 +29,10 @@ class Prover(ABC):
     def answer(self, y: int) -> Optional[Any]:
         """Respond to challenge y, or return None if no answer is found."""
 
+    def answer_batch(self, challenges: tuple[int, ...]) -> tuple[Any, ...]:
+        """Return one submission with answers in challenge order."""
+        return tuple(self.answer(challenge) for challenge in challenges)
+
     @abstractmethod
     def storage_bits(self) -> int:
         """How much the prover keeps after setup."""

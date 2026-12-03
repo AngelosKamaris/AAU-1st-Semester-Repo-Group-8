@@ -161,7 +161,8 @@ class TestCommandLineValidation(unittest.TestCase):
             ["--stage", "1", "--challenges", "2"],
             ["--fraction", "2"],
             ["--time-limit-ms", "0"],
-            ["--threshold", "1"],
+            ["--stage", "1", "--threshold", "1"],
+            ["--stage", "2", "--challenges", "1", "--threshold", "2"],
             ["--online-query-budget", "-1"],
         ):
             with self.subTest(args=args):
@@ -170,11 +171,13 @@ class TestCommandLineValidation(unittest.TestCase):
                 self.assertIn("error:", run.stderr)
                 self.assertNotIn("Traceback", run.stderr)
 
-    def test_main_rejects_at_the_first_missing_answer(self):
+    def test_main_scores_the_whole_batch_when_an_answer_is_missing(self):
         run = subprocess.run(
             [
                 sys.executable,
                 "main.py",
+                "--stage",
+                "2",
                 "--n-bits",
                 "4",
                 "--challenges",
@@ -192,37 +195,46 @@ class TestCommandLineValidation(unittest.TestCase):
             text=True,
         )
         self.assertEqual(run.returncode, 1, run.stderr)
-        self.assertIn("1/3 required answers valid", run.stdout)
-        self.assertIn("Proof rejected (classified as adversary)", run.stdout)
-        self.assertIn("Challenges attempted: 2/3", run.stdout)
-        self.assertEqual(run.stdout.count(" y = "), 2)
+        self.assertIn("2/3 answers valid", run.stdout)
+        self.assertIn("Proof rejected", run.stdout)
+        self.assertIn("Challenges attempted: 3/3", run.stdout)
+        self.assertEqual(run.stdout.count(" y = "), 3)
+        override = subprocess.run([*run.args, "--threshold", "2"], capture_output=True, text=True)
+        self.assertEqual(override.returncode, 0, override.stderr)
+        self.assertIn("Proof accepted", override.stdout)
 
-    def test_trial_stops_after_a_timeout_or_an_invalid_answer(self):
+    def test_batch_is_published_before_submission_and_uses_one_deadline(self):
         scheme = SimpleScheme(PoSParams(n_bits=4))
         prover = HonestProver(scheme)
         prover.setup()
-        for elapsed, answer, status in ((0.01, 0, "timed out"), (0.0, -1, "rejected")):
+        for elapsed, accepted, status in ((0.001, 1, "on time"), (0.002, 0, "timed out")):
             verifier = Verifier(scheme, max_response_time_ms=1)
+            challenge = verifier.f(0)
             output = io.StringIO()
+
+            def submit(challenges):
+                self.assertEqual(draw.call_count, 3)
+                self.assertEqual(challenges, (challenge,) * 3)
+                return (0,) * 3
+
             with self.subTest(status=status), redirect_stdout(output), \
                     patch("pos.session.time.perf_counter", side_effect=(0, elapsed, elapsed, elapsed)), \
-                    patch.object(verifier, "new_challenge", return_value=verifier.f(0)) as draw, \
-                    patch.object(prover, "answer", return_value=answer) as respond:
-                self.assertEqual(run_trials(prover, verifier, count=3, trials=1), 0)
-                draw.assert_called_once()
-                respond.assert_called_once()
-            self.assertIn(status, output.getvalue())
-            self.assertIn("classified as adversary", output.getvalue())
+                    patch.object(verifier, "new_challenge", return_value=challenge) as draw, \
+                    patch.object(prover, "answer_batch", side_effect=submit) as respond:
+                self.assertEqual(run_trials(prover, verifier, count=3, trials=1, batch=True), accepted)
+                respond.assert_called_once_with((challenge,) * 3)
+            self.assertIn(f"Submission {status}", output.getvalue())
+            self.assertIn("3/3 answers valid", output.getvalue())
 
     def test_main_reports_trial_acceptance_and_bounded_search_work(self):
         run = subprocess.run(
-            [sys.executable, "main.py", "--n-bits", "4", "--challenges", "4", "--trials", "2",
+            [sys.executable, "main.py", "--stage", "2", "--n-bits", "4", "--challenges", "4", "--trials", "2",
              "--prover", "timestorage", "--fraction", "0", "--online-query-budget", "1",
              "--challenge-seed", "1", "--time-limit-ms", "10"],
             capture_output=True, text=True,
         )
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertIn("Online prover evaluations: 2", run.stdout)
+        self.assertIn("Online prover evaluations: 8", run.stdout)
         self.assertIn("Trials accepted: 0/2", run.stdout)
         self.assertIn("Verification time: ", run.stdout)
 
@@ -231,6 +243,8 @@ class TestCommandLineValidation(unittest.TestCase):
             [
                 sys.executable,
                 "main.py",
+                "--stage",
+                "2",
                 "--n-bits",
                 "4",
                 "--challenge-seed",

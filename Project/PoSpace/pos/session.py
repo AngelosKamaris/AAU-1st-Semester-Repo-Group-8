@@ -9,7 +9,7 @@ from pos.verifier import Verifier
 
 PROVERS = ("honest", "partial", "timestorage")
 STAGE_2_CHALLENGES = 100
-STAGE_2_DEADLINE_MS = 0.05
+STAGE_2_BATCH_DEADLINE_MS = 5.0
 
 
 def build_prover(scheme: Scheme, name: str, fraction: float,
@@ -40,50 +40,104 @@ def initialize(prover: Prover) -> None:
     print(f"  setup time:        {setup_seconds:.3f} s")
 
 
-def run_trials(prover: Prover, verifier: Verifier, count: int, trials: int) -> int:
+def submit_batch(prover: Prover, challenges: tuple[int, ...]):
+    """Time one submission after the entire batch has been selected."""
+    start = time.perf_counter()
+    answers = prover.answer_batch(challenges)
+    return answers, time.perf_counter() - start
+
+
+def run_trials(
+    prover: Prover,
+    verifier: Verifier,
+    count: int,
+    trials: int,
+    *,
+    require_all: bool = True,
+    threshold: Optional[int] = None,
+    batch: bool = False,
+) -> Optional[int]:
+    if require_all and threshold is None:
+        threshold = count
     deadline = verifier.max_response_time_ms
     if deadline is not None:
-        print(f"Response limit: {deadline:g} ms per challenge")
-    accepted_trials = valid_answers = attempted = 0
-    response_seconds = verification_seconds = 0.0
+        print(f"Response limit: {deadline:g} ms per {'batch' if batch else 'challenge'}")
+    accepted_trials = 0
+    on_time_submissions = 0
+    valid_answers = 0
+    attempted = 0
+    response_seconds = 0.0
+    verification_seconds = 0.0
     setup_calls = prover.queries
     verifier_calls = verifier.f.calls
     for trial in range(1, trials + 1):
+        on_time = True
         valid_count = 0
-        for index in range(1, count + 1):
-            challenge = verifier.new_challenge()
-            calls_before = prover.queries
-            start = time.perf_counter()
-            answer = prover.answer(challenge)
-            elapsed = time.perf_counter() - start
-            elapsed_ms = elapsed * 1000
-            response_seconds += elapsed
-            start = time.perf_counter()
-            valid = verifier.check(challenge, answer, response_time_ms=elapsed_ms)
-            verification_seconds += time.perf_counter() - start
-            valid_count += valid
-            attempted += 1
-            status = "accepted" if valid else "rejected"
-            if deadline is not None and elapsed_ms > deadline:
-                status = "timed out"
-            work = prover.queries - calls_before
-            print(f"  #{index:<3} y = {challenge:<8} answer = {answer!s:<8} {status:<9} "
-                  f"({work} function calls, {elapsed_ms:.4f} ms)")
-            if not valid:
-                break
+        if batch:
+            challenges = tuple(verifier.new_challenge() for _ in range(count))
+            answers, response_time = submit_batch(prover, challenges)
+            response_ms = response_time * 1000
+            response_seconds += response_time
+            on_time = deadline is None or response_ms <= deadline
+            on_time_submissions += on_time
+
+            verification_start = time.perf_counter()
+            validity = [verifier.check_answer(challenge, answer)
+                        for challenge, answer in zip(challenges, answers, strict=True)]
+            verification_seconds += time.perf_counter() - verification_start
+            valid_count = sum(validity)
+            attempted += count
+            for index, (challenge, answer, valid) in enumerate(zip(challenges, answers, validity), 1):
+                status = "valid" if valid else "invalid"
+                print(f"  #{index:<3} y = {challenge:<8} answer = {answer!s:<8} {status}")
+        else:
+            for index in range(1, count + 1):
+                challenge = verifier.new_challenge()
+                calls_before = prover.queries
+                response_start = time.perf_counter()
+                answer = prover.answer(challenge)
+                response_time = time.perf_counter() - response_start
+                response_ms = response_time * 1000
+                response_seconds += response_time
+
+                verification_start = time.perf_counter()
+                valid = verifier.check(challenge, answer, response_time_ms=response_ms)
+                verification_seconds += time.perf_counter() - verification_start
+                valid_count += valid
+                attempted += 1
+
+                if deadline is not None and response_ms > deadline:
+                    status = "timed out"
+                else:
+                    status = "accepted" if valid else "rejected"
+                work = prover.queries - calls_before
+                print(
+                    f"  #{index:<3} y = {challenge:<8} answer = {answer!s:<8} {status:<9} "
+                    f"({work} function calls, {response_ms:.4f} ms)"
+                )
+                if require_all and not valid:
+                    break
         valid_answers += valid_count
-        accepted = valid_count == count
-        accepted_trials += accepted
-        status = "accepted" if accepted else "rejected"
-        if not accepted and deadline is not None:
-            status += " (classified as adversary)"
-        print(f"Trial {trial}: {valid_count}/{count} required answers valid. Proof {status}")
+        result = f"Trial {trial}: {valid_count}/{count} answers valid."
+        if batch:
+            status = "on time" if on_time else "timed out"
+            result += f" Submission {status} ({response_ms:.4f} ms)."
+        if threshold is not None:
+            accepted = on_time and valid_count >= threshold
+            accepted_trials += accepted
+            result += " Proof accepted" if accepted else " Proof rejected"
+            if not batch and require_all and not accepted and deadline is not None:
+                result += " (classified as adversary)"
+        print(result)
 
     print(f"\nChallenges attempted: {attempted}/{count * trials}")
     print(f"Valid answers: {valid_answers}/{attempted} attempted ({valid_answers / attempted:.1%})")
-    print(f"Trials accepted: {accepted_trials}/{trials} ({accepted_trials / trials:.1%})")
+    if batch and deadline is not None:
+        print(f"Submissions on time: {on_time_submissions}/{trials} ({on_time_submissions / trials:.1%})")
+    if threshold is not None:
+        print(f"Trials accepted: {accepted_trials}/{trials} ({accepted_trials / trials:.1%})")
     print(f"Online prover evaluations: {prover.queries - setup_calls:,}")
     print(f"Verifier evaluations (including challenge generation): {verifier.f.calls - verifier_calls:,}")
     print(f"Total response time: {response_seconds * 1000:.4f} ms")
     print(f"Verification time: {verification_seconds * 1000:.4f} ms")
-    return accepted_trials
+    return None if threshold is None else accepted_trials

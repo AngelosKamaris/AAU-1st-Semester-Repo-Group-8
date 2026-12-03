@@ -18,7 +18,7 @@ from pos.cli import (
 )
 from pos.schemes import SimpleScheme
 from pos.session import (
-    PROVERS, STAGE_2_CHALLENGES, STAGE_2_DEADLINE_MS, build_prover, initialize, run_trials,
+    PROVERS, STAGE_2_CHALLENGES, STAGE_2_BATCH_DEADLINE_MS, build_prover, initialize, run_trials,
 )
 
 
@@ -30,9 +30,11 @@ def main() -> None:
     parser.add_argument("--challenge-seed", type=seed_arg, help="optional seed for repeatable challenge sampling")
     parser.add_argument("--challenges", type=challenges_arg,
                         help=f"challenges per trial (Stage 2 default: {STAGE_2_CHALLENGES})")
+    parser.add_argument("--threshold", "--acceptance-threshold", type=challenges_arg,
+                        help="minimum valid answers per trial (Stage 2 defaults to all)")
     parser.add_argument("--trials", type=challenges_arg, default=1, help="number of independent trials")
     parser.add_argument("--time-limit-ms", type=positive_milliseconds,
-                        help=f"Stage 2 response deadline (default: {STAGE_2_DEADLINE_MS:g} ms)")
+                        help=f"Stage 2 batch submission window (default: {STAGE_2_BATCH_DEADLINE_MS:g} ms)")
     parser.add_argument("--online-query-budget", type=int_in_range(0), help="maximum search evaluations per missed lookup")
     parser.add_argument("--prover", choices=PROVERS, default="honest", help="which prover to run")
     parser.add_argument("--fraction", type=fraction, default=0.5, help="partial/timestorage prover: share of the table it keeps (0 to 1)")
@@ -41,14 +43,19 @@ def main() -> None:
     count = args.challenges or (1 if args.stage == 1 else STAGE_2_CHALLENGES)
     if args.stage == 1 and (count != 1 or args.time_limit_ms is not None):
         parser.error("Stage 1 uses one untimed challenge per trial; use --trials to repeat it")
-    deadline = (args.time_limit_ms or STAGE_2_DEADLINE_MS) if args.stage == 2 else None
+    if args.threshold is not None and (args.stage != 2 or args.threshold > count):
+        parser.error("--threshold is only available in Stage 2 and cannot exceed --challenges")
+    deadline = (args.time_limit_ms or STAGE_2_BATCH_DEADLINE_MS) if args.stage == 2 else None
 
     scheme = SimpleScheme(PoSParams(n_bits=args.n_bits, seed=args.seed))
     prover = build_prover(scheme, args.prover, args.fraction, args.online_query_budget)
     verifier = Verifier(scheme, rng_seed=args.challenge_seed, max_response_time_ms=deadline)
     initialize(prover)
-    print(f"\nStage {args.stage}: {count} required challenges per trial")
-    if not run_trials(prover, verifier, count, args.trials) and args.trials == 1:
+    rule = f"threshold {args.threshold}" if args.threshold is not None else "require all"
+    print(f"\nStage {args.stage}: {count} challenges per trial ({rule})")
+    accepted = run_trials(prover, verifier, count, args.trials,
+                          threshold=args.threshold, batch=args.stage == 2)
+    if accepted == 0 and args.trials == 1:
         raise SystemExit(1)
 
 
