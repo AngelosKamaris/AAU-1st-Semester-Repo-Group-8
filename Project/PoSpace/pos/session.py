@@ -3,19 +3,28 @@
 import time
 from typing import Optional
 
-from pos.provers import HonestProver, PartialStorageProver, Prover, TimeStorageProver
+from pos.provers import HellmanProver, HonestProver, PartialStorageProver, Prover, TimeStorageProver
+from pos.provers.hellman import DEFAULT_CHAIN_LENGTH
 from pos.schemes.base import Scheme
+from pos.schemes.simple import SimpleScheme
 from pos.verifier import Verifier
 
-PROVERS = ("honest", "partial", "timestorage")
+PROVERS = ("honest", "partial", "timestorage", "hellman")
 STAGE_2_CHALLENGES = 100
 STAGE_2_BATCH_DEADLINE_MS = 5.0
 
 
-def build_prover(scheme: Scheme, name: str, fraction: float,
-                 online_query_budget: Optional[int] = None) -> Prover:
+def build_prover(scheme: Scheme, name: str, fraction: Optional[float] = None,
+                 online_query_budget: Optional[int] = None, *,
+                 chain_length: int = DEFAULT_CHAIN_LENGTH) -> Prover:
     if name == "honest":
         return HonestProver(scheme)
+    if name == "hellman":
+        if not isinstance(scheme, SimpleScheme):
+            raise ValueError("the Hellman prover requires the simple scheme")
+        return HellmanProver(scheme, fraction, online_query_budget, chain_length)
+    if fraction is None:
+        fraction = 0.5
     if name == "partial":
         return PartialStorageProver(scheme, fraction, rng_seed=scheme.params.seed)
     if name == "timestorage":
@@ -33,6 +42,10 @@ def initialize(prover: Prover) -> None:
     print(f"  table entries:     {len(prover.plot)}")
     print(f"  plot storage:      {(prover.plot.storage_bits() + 7) // 8:,} packed bytes")
     print(f"  storage:           {prover.storage_bits():,} bits")
+    if isinstance(prover, HellmanProver) and prover.honest_storage_bits:
+        ratio = prover.storage_bits() / prover.honest_storage_bits
+        print(f"  honest plot:       {prover.honest_storage_bits:,} packed bits")
+        print(f"  storage vs honest: {ratio:.1%}")
     if isinstance(prover, HonestProver):
         print(f"  distinct outputs:  {len(prover.plot):,}")
         print(f"  collisions:        {params.N - len(prover.plot):,}")

@@ -16,6 +16,7 @@ from pos import PoSParams, Verifier
 from pos.cli import (
     challenges_arg, fraction, int_in_range, n_bits_arg, positive_milliseconds, seed_arg,
 )
+from pos.provers.hellman import DEFAULT_CHAIN_LENGTH
 from pos.schemes import SimpleScheme
 from pos.session import (
     PROVERS, STAGE_2_CHALLENGES, STAGE_2_BATCH_DEADLINE_MS, build_prover, initialize, run_trials,
@@ -35,9 +36,14 @@ def main() -> None:
     parser.add_argument("--trials", type=challenges_arg, default=1, help="number of independent trials")
     parser.add_argument("--time-limit-ms", type=positive_milliseconds,
                         help=f"Stage 2 batch submission window (default: {STAGE_2_BATCH_DEADLINE_MS:g} ms)")
-    parser.add_argument("--online-query-budget", type=int_in_range(0), help="maximum search evaluations per missed lookup")
+    parser.add_argument("--online-query-budget", type=int_in_range(0),
+                        help="maximum online function evaluations per challenge")
+    parser.add_argument("--chain-length", type=challenges_arg, default=DEFAULT_CHAIN_LENGTH,
+                        help=f"Hellman evaluations per chain (default: {DEFAULT_CHAIN_LENGTH})")
     parser.add_argument("--prover", choices=PROVERS, default="honest", help="which prover to run")
-    parser.add_argument("--fraction", type=fraction, default=0.5, help="partial/timestorage prover: share of the table it keeps (0 to 1)")
+    parser.add_argument("--fraction", type=fraction,
+                        help="storage budget from 0 to 1 (default: 0.5 for partial and time/storage, "
+                             "automatic full coverage for Hellman)")
     args = parser.parse_args()
 
     count = args.challenges or (1 if args.stage == 1 else STAGE_2_CHALLENGES)
@@ -48,7 +54,8 @@ def main() -> None:
     deadline = (args.time_limit_ms or STAGE_2_BATCH_DEADLINE_MS) if args.stage == 2 else None
 
     scheme = SimpleScheme(PoSParams(n_bits=args.n_bits, seed=args.seed))
-    prover = build_prover(scheme, args.prover, args.fraction, args.online_query_budget)
+    prover = build_prover(scheme, args.prover, args.fraction, args.online_query_budget,
+                          chain_length=args.chain_length)
     verifier = Verifier(scheme, rng_seed=args.challenge_seed, max_response_time_ms=deadline)
     initialize(prover)
     rule = f"threshold {args.threshold}" if args.threshold is not None else "require all"

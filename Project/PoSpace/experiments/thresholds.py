@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pos import PoSParams, Verifier
 from pos.cli import challenges_arg
+from pos.provers.hellman import DEFAULT_CHAIN_LENGTH
 from pos.schemes import SimpleScheme
 from pos.session import STAGE_2_BATCH_DEADLINE_MS, build_prover, submit_batch
 
@@ -16,7 +17,7 @@ PLOT_SEEDS = (1, 2, 3)
 STORAGE_FRACTIONS = (0.25, 0.5, 0.75)
 QUERY_BUDGET = 128
 HONEST = ("honest", 1.0)
-ATTACKS = {"partial": "Partial storage", "timestorage": "Time/storage"}
+ATTACKS = {"partial": "Partial storage", "timestorage": "Time/storage", "hellman": "Hellman"}
 PROVER_SETTINGS = (HONEST, *((name, fraction) for name in ATTACKS for fraction in STORAGE_FRACTIONS))
 PLOTS_DIR = Path(__file__).resolve().parents[2] / "Diagramms" / "PoSpace" / "plots"
 
@@ -30,15 +31,19 @@ class TrialResult:
 ResultsByBatch = dict[int, dict[tuple[str, float], list[TrialResult]]]
 
 
+def sample_batches(verifier: Verifier, seed: int, trials: int) -> list[list[int]]:
+    # Sample distinct challenge values from the public hash's image.
+    population = sorted({verifier.f(x) for x in range(verifier.scheme.params.N)})
+    rng = random.Random(seed + 100)
+    return [rng.sample(population, max(BATCH_SIZES)) for _ in range(trials)]
+
+
 def measure_trials(n_bits: int, trials: int) -> ResultsByBatch:
     results = {count: {setting: [] for setting in PROVER_SETTINGS} for count in BATCH_SIZES}
     for seed in PLOT_SEEDS:
         scheme = SimpleScheme(PoSParams(n_bits=n_bits, seed=seed))
         verifier = Verifier(scheme)
-        # Build the challenge population from public f so every number has a valid answer.
-        population = sorted({verifier.f(x) for x in range(scheme.params.N)})
-        rng = random.Random(seed + 100)
-        batches = [rng.sample(population, max(BATCH_SIZES)) for _ in range(trials)]
+        batches = sample_batches(verifier, seed, trials)
         for name, fraction in PROVER_SETTINGS:
             prover = build_prover(scheme, name, fraction, QUERY_BUDGET)
             prover.setup()
@@ -95,6 +100,8 @@ def draw_comparison(results: dict[int, ResultsByBatch], attack: str,
     title = f"PoS 2 answer accuracy — {ATTACKS[attack]}"
     if attack == "timestorage":
         title += f" ({QUERY_BUDGET} queries per miss)"
+    elif attack == "hellman":
+        title += f" ({DEFAULT_CHAIN_LENGTH} steps, {QUERY_BUDGET} queries per challenge)"
     figure.suptitle(title, y=0.99)
     figure.text(
         0.5, 0.95,
@@ -122,7 +129,7 @@ def main() -> None:
         label = "Honest" if name == "honest" else f"{ATTACKS[name]}, {fraction:.0%} retained"
         print(f"{label}: {pass_rate(trials):.1%} passed")
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    for attack, slug in (("partial", "partial-storage"), ("timestorage", "time-storage")):
+    for attack, slug in (("partial", "partial-storage"), ("timestorage", "time-storage"), ("hellman", "hellman")):
         path = args.output_dir / f"correct-answers-{slug}.png"
         draw_comparison(results, attack, args.trials * len(PLOT_SEEDS), path)
         print(f"Plot: {path}")

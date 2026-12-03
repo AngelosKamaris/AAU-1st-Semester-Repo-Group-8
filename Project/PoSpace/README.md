@@ -216,6 +216,47 @@ It measures elapsed time until the local prover returns its batch. The supplied
 provers compute the answers sequentially inside that submission. An optional
 `--online-query-budget` caps the time/storage prover's search evaluations per miss.
 
+### Hellman chains
+
+The Hellman prover iterates the public hash for a fixed number of steps and
+retains each chain's starting input and endpoint. Because the hash can map
+different inputs to the same output, chains can merge. The endpoint index
+keeps all starts for a shared endpoint. When a challenge reaches a stored
+endpoint, the prover replays candidate chains and returns an input only if
+its hash equals the original challenge.
+
+The prover uses one Hellman table and the identity reduction because the
+hash outputs and inputs use the same domain. By default, it keeps chains
+that add coverage until every possible challenge appears in a stored chain.
+It reports the resulting packed storage relative to the honest plot.
+The result depends on the plot seed, chain length, and order of candidate
+starts. `--fraction` selects a fixed storage budget for comparison runs.
+An optional online query budget covers both endpoint search and chain replay.
+
+```bash
+python main.py --stage 2 --prover hellman --n-bits 12 --challenges 50 \
+  --chain-length 8 --trials 10 --challenge-seed 1
+```
+
+Full chain coverage means every challenge has a recoverable answer. The
+timed run also reports whether each batch met the deadline. A query cap
+can prevent recovery even when the answer is covered.
+
+### Measuring Hellman storage across plots
+
+Run `python -m experiments.hellman_storage` from `Project/PoSpace` with
+Matplotlib installed. It compares chains of 1, 4, 8, and 16 steps at
+N = 256, 4,096, and 65,536. It uses the same 12 plot seeds and the same
+25 random trials per batch size (10, 25, 50, and 100 challenges) for
+each chain length at a given N. It reports the mean and range of packed
+storage relative to the honest plot, plus proof acceptance within 5 ms.
+There is no online query cap.
+
+The chart is saved as `plots/hellman-full-coverage.png` and the per-seed
+measurements as `csv/hellman-full-coverage.csv` under
+`Project/Diagramms/PoSpace/`. Use `--seeds` or `--trials` to change
+the sample size. Use `--chain-length 2 4 8` to choose other lengths.
+
 ### Comparing Stage 2 settings
 
 From `Project/PoSpace`, run `python -m experiments.thresholds` with Matplotlib
@@ -224,13 +265,15 @@ N = 256, 4,096, and 65,536. It uses 100 trials per plot seed and three plot
 seeds per size. Each trial samples distinct numbers uniformly from the
 public hash outputs that have answers. All provers face the same sets.
 
-Each submission has the default 5 ms deadline. Both attacks are tested with
-25%, 50%, and 75% of the plot retained. The time/storage prover can use
-128 evaluations per missed lookup. Each bar shows the mean percentage
-of challenges the prover answered correctly across all trials, including
-late submissions. A proof passes only if all answers are correct within the
-deadline. The experiment compares those pass rates to recommend a
-setting. Ties favor fewer challenges, then a smaller N.
+Each submission has the default 5 ms deadline. The attacks use 25%, 50%,
+and 75% of the honest plot's packed storage. Time/storage and Hellman
+have 128 online evaluations per challenge. Hellman chains use eight steps.
+Each bar shows the mean percentage of challenges answered correctly
+across all trials, including late submissions. A proof passes only if all
+answers are correct within the deadline. The experiment compares those
+pass rates to recommend a setting. Ties favor fewer challenges, then a
+smaller N.
 
-The two plots are saved under `Project/Diagramms/PoSpace/plots/` as
-`correct-answers-partial-storage.png` and `correct-answers-time-storage.png`.
+The plots are saved under `Project/Diagramms/PoSpace/plots/` as
+`correct-answers-partial-storage.png`, `correct-answers-time-storage.png`,
+and `correct-answers-hellman.png`.
