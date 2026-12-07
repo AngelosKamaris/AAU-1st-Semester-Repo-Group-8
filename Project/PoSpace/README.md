@@ -1,6 +1,6 @@
-# Proof of Space — Stages 1–2
+# Proof of Space — Stages 1–3
 
-Stage 2 adds timed repetitions to the single-challenge BLAKE2b scheme.
+A Python demo of three proof-of-space constructions based on truncated BLAKE2b.
 
 **Contents**
 1. [Group workflow](#1-group-workflow-mandatory-so-we-dont-mess-up-anything-)
@@ -10,6 +10,7 @@ Stage 2 adds timed repetitions to the single-challenge BLAKE2b scheme.
 5. [Storage experiments](#5-storage-experiments)
 6. [Tests](#6-tests)
 7. [Timed multiple challenges](#7-timed-multiple-challenges)
+8. [Paired-input proofs](#8-paired-input-proofs)
 
 ---
 
@@ -134,61 +135,96 @@ Not sure how to resolve a conflict? Ask in the group chat before guessing.
 
 ## 2. Setup
 
-You need:
-- **Python 3.9 or newer**: [python.org](https://www.python.org). On Windows, tick **"Add Python to PATH"** during install.
-- **Git**: [git-scm.com](https://git-scm.com).
-- **VS Code** (recommended) with the **Python** extension by Microsoft.
+Use Python 3.10 or later. On Linux or macOS, create and activate a virtual
+environment from the repository root.
 
-No packages to install. The code only uses Python's standard library.
-
-**Get the repo (first time only):**
 ```bash
-git clone https://github.com/AngelosKamaris/AAU-1st-Semester-Repo-Group-8
+python3 -m venv .venv
+source .venv/bin/activate
+cd Project/PoSpace
 ```
-If the download keeps failing on a slow connection, use
-`git clone --depth 1 <url>` to download only the latest version.
 
----
+If `.venv` already exists, activate it and enter `Project/PoSpace`. The demo
+and unit tests use the standard library. Install Matplotlib before generating
+plots.
+
+```bash
+python -m pip install matplotlib
+```
+
+Run the commands in the remaining sections from `Project/PoSpace`.
 
 ## 3. Quick start
 
-Run from `Project/PoSpace` with Python 3:
+| Stage | Example | Default proof check |
+| --- | --- | --- |
+| PoS 1 | `python main.py --stage 1 --n-bits 12 --trials 20` | One untimed challenge per trial |
+| PoS 2 | `python main.py --stage 2 --n-bits 12 --challenges 25 --trials 20` | All answers correct within one 5 ms batch window |
+| PoS 3 | `python main.py --stage 3 --n-bits 12 --challenges 100 --trials 20` | Report coverage. Set `--threshold` to score proof acceptance |
 
-```bash
-python main.py
-python main.py --stage 1 --n-bits 12 --trials 20 --seed 1 --challenge-seed 42
-```
-
-Stage 1 verifies one untimed challenge per trial. `--trials` controls the
-number of trials. `--seed` (also `--seed-f`) sets the public plot seed.
-Omit `--challenge-seed` for OS-backed randomness.
+`python main.py` runs the honest PoS 3 prover. Use `--seed` (or
+`--seed-f`) to set the plot seed, `--seed-g` to set the PoS 3 pair-hash
+seed, and `--challenge-seed` to reproduce a challenge sequence. Without
+a challenge seed, the verifier uses OS-backed randomness.
 
 ## 4. Plot and verification
 
-The prover evaluates all `N = 2**n_bits` inputs. For each fixed-width input it
-takes the first `n_bits` of the BLAKE2b digest, keyed by the `f` tag and public
-seed. The plot keeps one preimage per distinct hash output.
+The input domain has `N = 2**n_bits` values. In PoS 1 and 2, the honest
+prover evaluates the truncated hash `f` on all inputs and stores one
+preimage per distinct output. In PoS 1, the verifier chooses a random input and
+challenges the prover with its hash. It verifies the returned preimage by
+hashing it.
 
-The verifier hashes a random input and sends the output. It checks the
-returned preimage without accessing the plot. Storage figures are packed table
-sizes, not Python object overhead. Online evaluation counts exclude setup.
+Storage measurements report the packed table payload in bits or bytes
+and exclude Python object overhead. Online evaluation counts exclude
+plot construction.
 
 ## 5. Storage experiments
 
-The partial-storage prover keeps a random subset of the plot and fails on a
-miss. The time/storage prover searches the inputs it did not retain. Without a
-deadline or query limit it can answer every Stage 1 challenge. With `S` retained
-entries, a miss takes at most `N - S` hash evaluations; collisions can yield
-an earlier match.
+This command generates every stage's plots.
 
 ```bash
-python main.py --stage 1 --prover partial --fraction 0.5 --trials 20
+python -m experiments.run_all
+```
+
+This runs the timed experiments sequentially and writes ten PNGs to
+`Project/Diagramms/PoSpace/plots/` and two per-seed CSVs to the neighboring
+`csv/` directory. Git ignores both output folders. For a smaller check that
+keeps those outputs separate, use a temporary output directory.
+
+```bash
+python -m experiments.run_all --quick --output-dir /tmp/pospace-check
+```
+
+| Command | Plots |
+| --- | --- |
+| `python -m experiments.run_all` | All plots below, plus `pos1-storage.png` |
+| `python -m experiments.thresholds --stage 2` | `pos2-partial-storage.png`, `pos2-time-storage.png`, `pos2-hellman-fixed-storage.png` |
+| `python -m experiments.hellman_storage` | `pos2-hellman-full-coverage.png` |
+| `python -m experiments.thresholds --stage 3` | `pos3-partial-storage.png`, `pos3-time-storage.png`, `pos3-hellman-fixed-storage.png` |
+| `python -m experiments.paired_hellman` | `pos3-hellman-full-coverage.png` |
+| `python -m experiments.tradeoffs` | `pos1-pos2-pos3-tradeoffs.png` |
+
+The trade-off chart redraws the asymptotic guides from
+[Figure 1](https://eprint.iacr.org/2017/893.pdf#page=4) and puts them beside
+measured full-coverage Hellman and honest-prover points at N = 4,096.
+`S` is retained packed storage in bits, including the PoS 3 pair
+catalogue. `T` is mean online hash calls per challenge. Honest lookups
+with zero hash calls appear at exponent zero. PoS 1 and 2 share their
+measurements because the stages use the same hash inversion and
+the chart measures work per challenge.
+
+The PoS 1 storage experiments also print tables in the terminal.
+
+```bash
 python -m experiments.partial_storage --n-bits 12 --challenges 300
 python -m experiments.time_storage --n-bits 12 --challenges 300
 ```
 
-The experiment modules measure individual untimed challenges. See the
-[time/storage diagram](../Diagramms/TimeStorageAttack.svg) for the search process.
+The partial-storage prover answers from the entries it retains. On a
+miss, the time/storage prover searches for an answer. In PoS 1 and 2 it
+skips inputs already in its table. In PoS 3 it rebuilds candidate pairs.
+[Time/storage diagram](../Diagramms/TimeStorageAttack.svg)
 
 ## 6. Tests
 
@@ -198,82 +234,73 @@ python -m unittest discover tests
 
 ## 7. Timed multiple challenges
 
-Stage 2 is the default on this branch. The verifier publishes all 100 challenges
-together by default. The prover submits one batch of answers within 5 ms
-of publication. By default, every answer must be valid and the batch must
-arrive on time. Use `--threshold` to set the minimum valid answers and
-`--time-limit-ms` to set the window for the whole batch.
-
-```bash
-python main.py --stage 1
-python main.py --stage 2 --challenges 10 --time-limit-ms 5 --trials 300
-python main.py --stage 2 --challenges 20 --prover timestorage --fraction 0.5 --trials 300
-```
-
-Each trial samples a fresh batch on the same plot. The demo reports answer
-coverage, on-time submissions, accepted trials, and aggregate timing and work.
-It measures elapsed time until the local prover returns its batch. The supplied
-provers compute the answers sequentially inside that submission. An optional
-`--online-query-budget` caps the time/storage prover's search evaluations per miss.
+PoS 2 samples distinct reachable outputs uniformly, sends the challenges
+together, and times the prover's complete submission. Use `--verbose` to
+print every answer. Use `--threshold` to relax the default all-correct rule,
+`--time-limit-ms` to change the batch window, and `--online-query-budget`
+to cap the number of online hash evaluations per challenge.
 
 ### Hellman chains
 
-The Hellman prover iterates the public hash for a fixed number of steps and
-retains each chain's starting input and endpoint. Because the hash can map
-different inputs to the same output, chains can merge. The endpoint index
-keeps all starts for a shared endpoint. When a challenge reaches a stored
-endpoint, the prover replays candidate chains and returns an input only if
-its hash equals the original challenge.
+The Hellman prover stores each chain's starting input and endpoint.
+Several chains can share an endpoint, so it keeps every start for that
+endpoint. It replays candidate chains until it finds an input that hashes
+to the original challenge.
 
-The prover uses one Hellman table and the identity reduction because the
-hash outputs and inputs use the same domain. By default, it keeps chains
-that add coverage until every possible challenge appears in a stored chain.
-It reports the resulting packed storage relative to the honest plot.
-The result depends on the plot seed, chain length, and order of candidate
-starts. `--fraction` selects a fixed storage budget for comparison runs.
-An optional online query budget covers both endpoint search and chain replay.
+Without `--fraction`, it keeps chains that add new answers until every
+reachable challenge is covered. It reports the packed storage used
+relative to the honest plot. Use `--fraction` to test a fixed budget and
+`--chain-length` to choose the number of steps. A covered challenge can
+still miss an online query cap or a batch deadline.
 
 ```bash
 python main.py --stage 2 --prover hellman --n-bits 12 --challenges 50 \
   --chain-length 8 --trials 10 --challenge-seed 1
 ```
 
-Full chain coverage means every challenge has a recoverable answer. The
-timed run also reports whether each batch met the deadline. A query cap
-can prevent recovery even when the answer is covered.
+The full-coverage experiment sweeps chain lengths 1, 4, 8, and 16. It
+measures packed storage and timed proof acceptance at N = 256, 4,096,
+and 65,536, with batches of 10, 25, 50, and 100 challenges. Use
+`--chain-length 2 4 8` to supply a different sweep.
 
-### Measuring Hellman storage across plots
+## 8. Paired-input proofs
 
-Run `python -m experiments.hellman_storage` from `Project/PoSpace` with
-Matplotlib installed. It compares chains of 1, 4, 8, and 16 steps at
-N = 256, 4,096, and 65,536. It uses the same 12 plot seeds and the same
-25 random trials per batch size (10, 25, 50, and 100 challenges) for
-each chain length at a given N. It reports the mean and range of packed
-storage relative to the honest plot, plus proof acceptance within 5 ms.
-There is no online query cap.
+PoS 3 groups inputs by `f(x)` and hashes ordered pairs from complementary
+buckets with `g`. The honest plot keeps one pair per distinct `g` output.
+The verifier samples uniformly from the full output domain, so some
+challenges have no valid pair even with an honest plot.
 
-The chart is saved as `plots/hellman-full-coverage.png` and the per-seed
-measurements as `csv/hellman-full-coverage.csv` under
-`Project/Diagramms/PoSpace/`. Use `--seeds` or `--trials` to change
-the sample size. Use `--chain-length 2 4 8` to choose other lengths.
+```bash
+python main.py --stage 3 --n-bits 12 --challenges 100 --trials 10 --challenge-seed 42
+python main.py --stage 3 --prover hellman --n-bits 12 --chain-length 8 --trials 10
+```
 
-### Comparing Stage 2 settings
+Use `--threshold 5 --challenges 10` to require five valid answers.
+If you supply `--time-limit-ms` to the PoS 3 demo, it applies to each
+answer. In the PoS 3 plotting experiments, a batch passes if at least
+half of its answers are correct and the whole submission arrives within
+5 ms.
 
-From `Project/PoSpace`, run `python -m experiments.thresholds` with Matplotlib
-installed. The experiment compares 10, 25, 50, and 100 challenges at
-N = 256, 4,096, and 65,536. It uses 100 trials per plot seed and three plot
-seeds per size. Each trial samples distinct numbers uniformly from the
-public hash outputs that have answers. All provers face the same sets.
+### Hellman on paired inputs
 
-Each submission has the default 5 ms deadline. The attacks use 25%, 50%,
-and 75% of the honest plot's packed storage. Time/storage and Hellman
-have 128 online evaluations per challenge. Hellman chains use eight steps.
-Each bar shows the mean percentage of challenges answered correctly
-across all trials, including late submissions. A proof passes only if all
-answers are correct within the deadline. The experiment compares those
-pass rates to recommend a setting. Ties favor fewer challenges, then a
-smaller N.
+PoS 3 reuses the single-table Hellman search. A chain state indexes a
+catalogue of valid ordered pairs. Each step computes `g(pair)` and reduces
+the result modulo the catalogue size. The prover checks the original hash
+output before returning a pair.
 
-The plots are saved under `Project/Diagramms/PoSpace/plots/` as
-`correct-answers-partial-storage.png`, `correct-answers-time-storage.png`,
-and `correct-answers-hellman.png`.
+The reported packed storage includes both the pair catalogue and the
+chain table. Full coverage means recovering every challenge that has a
+valid pair. A fixed budget must fit the catalogue before it can store any
+chains.
+
+### Reading the plots
+
+The fixed-storage plots compare the mean fraction of correct answers at
+25%, 50%, and 75% of honest packed storage. Time/storage and Hellman have
+a 128-evaluation budget per challenge. Correct answers still count
+toward answer accuracy if a batch arrives late.
+
+The full-coverage Hellman plots show storage relative to the honest plot
+and the fraction of complete trials that pass the deadline and answer
+threshold. The PoS 3 chart includes the honest prover timed on the same
+random batches.

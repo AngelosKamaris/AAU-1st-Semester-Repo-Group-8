@@ -56,7 +56,8 @@ def measure_seed(n_bits: int, seed: int, chain_length: int, trials: int) -> list
     return measurements
 
 
-def draw_summary(results: dict[int, dict[int, list[Measurement]]], seeds: int, path: Path) -> None:
+def draw_summary(results: dict[int, dict[int, list[Measurement]]], seeds: int, path: Path,
+                 *, stage: int = 2, honest_rates: dict[int, dict[int, float]] | None = None) -> None:
     from matplotlib import pyplot as plt
     from matplotlib.ticker import PercentFormatter
 
@@ -74,31 +75,43 @@ def draw_summary(results: dict[int, dict[int, list[Measurement]]], seeds: int, p
         bars = storage.bar(centers, means, width=0.24, yerr=bounds, capsize=4, label=f"N = {n:,}")
         storage.bar_label(bars, labels=["100%" if avg == 1 else f"{avg:.1%}" for avg in means],
                           padding=4, fontsize=6)
+    max_ratio = max(row.storage_ratio for by_length in results.values()
+                    for rows in by_length.values() for row in rows)
     storage.set(title="Storage for full coverage (mean and range)",
-                ylabel="Packed storage (% of honest plot)", ylim=(0, 1.15))
-    storage.legend()
+                ylabel="Packed storage (% of honest plot)", ylim=(0, max(1, max_ratio) * 1.15))
+    if honest_rates is not None:
+        storage.axhline(1, color="0.3", linestyle="--", label="Honest (100%)")
+    storage.legend(loc="upper right")
 
     colors = ("tab:purple", "tab:green", "tab:orange", "tab:red")
+    timing_labels = [*lengths, "Honest"] if honest_rates is not None else lengths
     for timing, (n, by_length) in zip(timing_axes, results.items(), strict=True):
         for index, (count, color) in enumerate(zip(BATCH_SIZES, colors, strict=True)):
             batches = [[row for row in rows if row.challenges == count] for rows in by_length.values()]
             rates = [sum(row.proofs_passed for row in rows) / sum(row.trials for row in rows)
                      for rows in batches]
+            if honest_rates is not None:
+                rates.append(honest_rates[n][count])
             centers = [position + (index - (len(BATCH_SIZES) - 1) / 2) * 0.19
-                       for position in positions]
+                       for position in range(len(rates))]
             bars = timing.bar(centers, rates, width=0.19, label=f"{count} challenges", color=color)
             timing.bar_label(bars, labels=["100%" if rate == 1 else f"{rate:.1%}" for rate in rates],
-                             fontsize=6, padding=2)
+                             fontsize=6, padding=2 + 6 * (index % 2))
         timing.set(title=f"N = {n:,} · Proofs accepted within {STAGE_2_BATCH_DEADLINE_MS:g} ms",
-                   ylabel="Pass rate (% of trials)", ylim=(0, 1.12))
+                   ylabel="Pass rate (% of trials)", ylim=(0, 1.12),
+                   xlabel="Hellman steps per chain", xticks=range(len(timing_labels)),
+                   xticklabels=timing_labels)
+        if honest_rates is not None:
+            timing.axvline(len(lengths) - 0.5, color="0.55", linestyle="--", linewidth=1)
 
     figure.legend(*timing_axes[0].get_legend_handles_labels(), loc="outside lower center", ncols=4)
+    storage.set(xlabel="Steps per chain", xticks=positions, xticklabels=lengths)
     for ax in axes.flat:
-        ax.set(xlabel="Steps per chain", xticks=list(positions), xticklabels=lengths)
         ax.yaxis.set_major_formatter(PercentFormatter(1))
         ax.grid(axis="y", alpha=0.2)
         ax.set_axisbelow(True)
-    figure.suptitle(f"Hellman chain length comparison ({seeds} plot seeds per domain size)")
+    rule = "all answers" if stage == 2 else "at least half correct"
+    figure.suptitle(f"PoS {stage} Hellman ({seeds} seeds per N, {rule} required)")
     figure.savefig(path, dpi=160)
     plt.close(figure)
 
@@ -136,8 +149,8 @@ def main() -> None:
                 print(f"  {count:>3} challenges: {correct}/{count * total} answers correct; "
                       f"{passed}/{total} proofs passed ({passed / total:.1%})", flush=True)
 
-    plot = args.output_dir / "plots" / "hellman-full-coverage.png"
-    table = args.output_dir / "csv" / "hellman-full-coverage.csv"
+    plot = args.output_dir / "plots" / "pos2-hellman-full-coverage.png"
+    table = args.output_dir / "csv" / "pos2-hellman-full-coverage.csv"
     plot.parent.mkdir(parents=True, exist_ok=True)
     table.parent.mkdir(parents=True, exist_ok=True)
     rows = [asdict(row) for by_length in results.values() for measurements in by_length.values()
