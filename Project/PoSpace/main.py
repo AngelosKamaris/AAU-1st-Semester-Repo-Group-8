@@ -44,6 +44,7 @@ def main() -> None:
     parser.add_argument("--fraction", type=fraction,
                         help="storage budget from 0 to 1 (default: 0.5 for partial and time/storage, "
                              "automatic full coverage for Hellman)")
+    parser.add_argument("--verbose", action="store_true", help="print every challenge in Stage 2 (default: only invalid answers)")
     args = parser.parse_args()
 
     count = args.challenges or (1 if args.stage == 1 else STAGE_2_CHALLENGES)
@@ -54,16 +55,15 @@ def main() -> None:
     deadline = (args.time_limit_ms or STAGE_2_BATCH_DEADLINE_MS) if args.stage == 2 else None
 
     scheme = SimpleScheme(PoSParams(n_bits=args.n_bits, seed=args.seed))
-    prover = build_prover(scheme, args.prover, args.fraction, args.online_query_budget,
-                          chain_length=args.chain_length)
+    prover = build_prover(scheme, args.prover, args.fraction, args.online_query_budget, chain_length=args.chain_length)
     verifier = Verifier(scheme, rng_seed=args.challenge_seed, max_response_time_ms=deadline)
+    if args.stage == 2 and count > verifier.output_count:
+        parser.error(f"--challenges ({count}) exceeds the {verifier.output_count} distinct outputs for N = 2^{args.n_bits}, use fewer challenges or a larger --n-bits")
     initialize(prover)
     rule = f"threshold {args.threshold}" if args.threshold is not None else "require all"
     print(f"\nStage {args.stage}: {count} challenges per trial ({rule})")
-    accepted = run_trials(prover, verifier, count, args.trials,
-                          threshold=args.threshold, batch=args.stage == 2)
-    if accepted == 0 and args.trials == 1:
-        raise SystemExit(1)
+    accepted = run_trials(prover, verifier, count, args.trials, threshold=args.threshold, batch=args.stage == 2, verbose=args.verbose)
+    if accepted == 0 and args.trials == 1: raise SystemExit(1)
 
 
 if __name__ == "__main__":

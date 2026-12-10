@@ -61,20 +61,11 @@ def submit_batch(prover: Prover, challenges: tuple[int, ...]):
 
 
 def run_trials(
-    prover: Prover,
-    verifier: Verifier,
-    count: int,
-    trials: int,
-    *,
-    require_all: bool = True,
-    threshold: Optional[int] = None,
-    batch: bool = False,
+    prover: Prover, verifier: Verifier, count: int, trials: int, *, require_all: bool = True, threshold: Optional[int] = None, batch: bool = False, verbose: bool = False
 ) -> Optional[int]:
-    if require_all and threshold is None:
-        threshold = count
+    if require_all and threshold is None: threshold = count
     deadline = verifier.max_response_time_ms
-    if deadline is not None:
-        print(f"Response limit: {deadline:g} ms per {'batch' if batch else 'challenge'}")
+    if deadline is not None: print(f"Response limit: {deadline:g} ms per {'batch' if batch else 'challenge'}")
     accepted_trials = 0
     on_time_submissions = 0
     valid_answers = 0
@@ -87,7 +78,7 @@ def run_trials(
         on_time = True
         valid_count = 0
         if batch:
-            challenges = tuple(verifier.new_challenge() for _ in range(count))
+            challenges = verifier.new_batch(count)
             answers, response_time = submit_batch(prover, challenges)
             response_ms = response_time * 1000
             response_seconds += response_time
@@ -95,12 +86,12 @@ def run_trials(
             on_time_submissions += on_time
 
             verification_start = time.perf_counter()
-            validity = [verifier.check_answer(challenge, answer)
-                        for challenge, answer in zip(challenges, answers, strict=True)]
+            validity = [verifier.check_answer(challenge, answer) for challenge, answer in zip(challenges, answers, strict=True)]
             verification_seconds += time.perf_counter() - verification_start
             valid_count = sum(validity)
             attempted += count
             for index, (challenge, answer, valid) in enumerate(zip(challenges, answers, validity), 1):
+                if valid and not verbose: continue # only show invalid  answers by default
                 status = "valid" if valid else "invalid"
                 print(f"  #{index:<3} y = {challenge:<8} answer = {answer!s:<8} {status}")
         else:
