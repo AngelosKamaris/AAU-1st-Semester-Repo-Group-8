@@ -1,0 +1,73 @@
+<mxfile host="65bd71144e">
+    <diagram id="basic-pos" name="Basic PoSpace">
+        <mxGraphModel dx="1279" dy="704" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="700" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="seed" parent="1" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#f5f5f5;strokeColor=#666666;fontSize=13;" value="Public parameters&#xa;seed s, random function f_s : [N] → [N], N = 2^n" vertex="1">
+                    <mxGeometry height="56" width="340" x="330" y="20" as="geometry"/>
+                </mxCell>
+                <mxCell id="hV" parent="1" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;fontSize=15;" value="Verifier 𝒱" vertex="1">
+                    <mxGeometry height="40" width="260" x="60" y="110" as="geometry"/>
+                </mxCell>
+                <mxCell id="hP" parent="1" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;fontSize=15;" value="Prover 𝒫" vertex="1">
+                    <mxGeometry height="40" width="260" x="680" y="110" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_s1" edge="1" parent="1" source="seed" style="endArrow=classic;dashed=1;html=0;strokeColor=#999999;" target="hV" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_s2" edge="1" parent="1" source="seed" style="endArrow=classic;dashed=1;html=0;strokeColor=#999999;" target="hP" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="plot" parent="1" style="shape=cylinder3;whiteSpace=wrap;html=0;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=13;" value="Plot (stored)&#xa;M entries  y ↦ x,  y = f_s(x)&#xa;S = 2nM bits" vertex="1">
+                    <mxGeometry height="90" width="260" x="680" y="300" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_init" edge="1" parent="1" style="endArrow=classic;html=0;" target="plot" value="">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="810" y="260" as="sourcePoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_plot" edge="1" parent="1" source="plot" style="endArrow=classic;html=0;" value="lookup">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="810" y="430" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_chal" edge="1" parent="1" style="endArrow=classic;html=0;fontSize=13;fontStyle=1;" value="challenge y">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint as="offset"/>
+                        <Array as="points"/>
+                        <mxPoint x="320" y="470" as="sourcePoint"/>
+                        <mxPoint x="680" y="470" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_resp" edge="1" parent="1" style="endArrow=classic;html=0;fontSize=13;fontStyle=1;" value="response x">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="810" y="610"/>
+                        </Array>
+                        <mxPoint x="810" y="510" as="sourcePoint"/>
+                        <mxPoint x="320" y="610" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e_flow" edge="1" parent="1" style="endArrow=classic;dashed=1;html=0;strokeColor=#999999;" value="">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="190" y="510" as="sourcePoint"/>
+                        <mxPoint x="190" y="570" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="cVwjuhTmT6EQjTr9m7Ko-1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="&lt;b&gt;2. Challenge&lt;br style=&quot;scrollbar-color: rgba(168, 169, 170, 0.52) rgb(18, 19, 20); padding: 0px; margin: 0px; font-size: 13px;&quot;&gt;&lt;/b&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;sample r ← [N] uniformly;&lt;/span&gt;&lt;br style=&quot;scrollbar-color: rgba(168, 169, 170, 0.52) rgb(18, 19, 20); padding: 0px; margin: 0px; font-size: 13px;&quot;&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;y = f_s(r)&lt;/span&gt;" vertex="1">
+                    <mxGeometry height="80" width="260" x="60" y="430" as="geometry"/>
+                </mxCell>
+                <mxCell id="cVwjuhTmT6EQjTr9m7Ko-2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="&lt;b&gt;4. Verification&lt;/b&gt;&lt;br style=&quot;scrollbar-color: rgba(168, 169, 170, 0.52) rgb(18, 19, 20); padding: 0px; margin: 0px; font-size: 13px;&quot;&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;check x ∈ [N] and f_s(x) = y;&lt;/span&gt;&lt;br style=&quot;scrollbar-color: rgba(168, 169, 170, 0.52) rgb(18, 19, 20); padding: 0px; margin: 0px; font-size: 13px;&quot;&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;accept / reject&lt;/span&gt;" vertex="1">
+                    <mxGeometry height="80" width="260" x="59" y="570" as="geometry"/>
+                </mxCell>
+                <mxCell id="cVwjuhTmT6EQjTr9m7Ko-4" parent="1" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="&lt;b&gt;1. Initialization&lt;/b&gt;&lt;br style=&quot;scrollbar-color: rgba(168, 169, 170, 0.52) rgb(18, 19, 20); padding: 0px; margin: 0px; font-size: 13px;&quot;&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;evaluate f_s(x) for all x ∈ [N];&lt;/span&gt;&lt;br style=&quot;scrollbar-color: rgba(168, 169, 170, 0.52) rgb(18, 19, 20); padding: 0px; margin: 0px; font-size: 13px;&quot;&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;keep one preimage x per output y&lt;/span&gt;" vertex="1">
+                    <mxGeometry height="80" width="260" x="680" y="185" as="geometry"/>
+                </mxCell>
+                <mxCell id="cVwjuhTmT6EQjTr9m7Ko-5" parent="1" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="&lt;b&gt;3. Response&lt;/b&gt;&lt;br style=&quot;scrollbar-color: rgba(168, 169, 170, 0.52) rgb(18, 19, 20); padding: 0px; margin: 0px; font-size: 13px;&quot;&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;look up y in the plot;&lt;/span&gt;&lt;br style=&quot;scrollbar-color: rgba(168, 169, 170, 0.52) rgb(18, 19, 20); padding: 0px; margin: 0px; font-size: 13px;&quot;&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;return the stored x&lt;/span&gt;" vertex="1">
+                    <mxGeometry height="80" width="260" x="680" y="430" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>

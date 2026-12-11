@@ -1,0 +1,66 @@
+<mxfile host="65bd71144e">
+    <diagram id="pos2" name="Timed multiple challenges">
+        <mxGraphModel dx="1794" dy="503" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="720" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="hV" parent="1" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;fontSize=15;" value="Verifier 𝒱" vertex="1">
+                    <mxGeometry height="40" width="280" x="60" y="20" as="geometry"/>
+                </mxCell>
+                <mxCell id="hP" parent="1" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;fontSize=15;" value="Prover 𝒫" vertex="1">
+                    <mxGeometry height="40" width="310" x="630" y="20" as="geometry"/>
+                </mxCell>
+                <mxCell id="recv" parent="1" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=13;" value="4. Receive full response;&#xa;stop timer: elapsed time t" vertex="1">
+                    <mxGeometry height="70" width="280" x="70" y="260" as="geometry"/>
+                </mxCell>
+                <mxCell id="dec" parent="1" style="rhombus;whiteSpace=wrap;html=0;fillColor=#fff2cc;strokeColor=#d6b656;fontStyle=1;fontSize=13;" value="t ≤ τ  and&#xa;x_i ∈ [N], f_s(x_i) = y_i&#xa;for all i ?" vertex="1">
+                    <mxGeometry height="150" width="320" x="50" y="380" as="geometry"/>
+                </mxCell>
+                <mxCell id="acc" parent="1" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;fontSize=13;" value="Accept trial" vertex="1">
+                    <mxGeometry height="50" width="200" x="490" y="390" as="geometry"/>
+                </mxCell>
+                <mxCell id="rej" parent="1" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;fontSize=13;" value="Reject trial" vertex="1">
+                    <mxGeometry height="50" width="200" x="490" y="470" as="geometry"/>
+                </mxCell>
+                <mxCell id="e1" edge="1" parent="1" style="endArrow=classic;html=0;fontStyle=1;fontSize=13;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="GHamtQJZPEDDW4iycmAM-1" value="batch y₁, …, y_k">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="340" y="140" as="sourcePoint"/>
+                        <mxPoint x="660" y="140" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e3" edge="1" parent="1" source="GHamtQJZPEDDW4iycmAM-1" style="endArrow=classic;html=0;fontStyle=1;fontSize=13;exitX=0.5;exitY=1;exitDx=0;exitDy=0;" target="recv" value="response (x₁, …, x_k)">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="800" y="180" as="sourcePoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e4" edge="1" parent="1" source="recv" style="endArrow=classic;html=0;" target="dec" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e5" edge="1" parent="1" source="dec" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;html=0;strokeColor=#2e7d32;fontColor=#2e7d32;fontStyle=1;" target="acc" value="yes">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e6" edge="1" parent="1" source="dec" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;html=0;strokeColor=#b85450;fontColor=#b85450;fontStyle=1;" target="rej" value="no">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="timer" edge="1" parent="1" style="endArrow=classic;startArrow=classic;dashed=1;html=0;strokeColor=#d79b00;fontColor=#b45f06;fontStyle=1;fontSize=12;edgeStyle=orthogonalEdgeStyle;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="recv" value="measured interval t&#xa;(deadline τ)">
+                    <mxGeometry relative="1" x="-0.0588" y="10" as="geometry">
+                        <mxPoint as="offset"/>
+                        <Array as="points">
+                            <mxPoint x="20" y="140"/>
+                            <mxPoint x="20" y="300"/>
+                            <mxPoint x="60" y="300"/>
+                            <mxPoint x="60" y="295"/>
+                        </Array>
+                        <mxPoint x="60" y="140" as="sourcePoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="GHamtQJZPEDDW4iycmAM-1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="&lt;b&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;3. Compute answers&lt;/span&gt;&lt;br style=&quot;scrollbar-color: rgba(168, 169, 170, 0.52) rgb(18, 19, 20); padding: 0px; margin: 0px; font-size: 13px;&quot;&gt;&lt;/b&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;find a preimage x_i for every y_i in the lookup;&lt;/span&gt;&lt;br style=&quot;scrollbar-color: rgba(168, 169, 170, 0.52) rgb(18, 19, 20); padding: 0px; margin: 0px; font-size: 13px;&quot;&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;submit one response (x₁, …, x_k)&lt;/span&gt;" vertex="1">
+                    <mxGeometry height="80" width="310" x="630" y="100" as="geometry"/>
+                </mxCell>
+                <mxCell id="GHamtQJZPEDDW4iycmAM-2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="&lt;b&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;2. Publish batch&lt;/span&gt;&lt;br style=&quot;scrollbar-color: rgba(168, 169, 170, 0.52) rgb(18, 19, 20); padding: 0px; margin: 0px; font-size: 13px;&quot;&gt;&lt;/b&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;k distinct challenges y₁, …, y_k;&lt;/span&gt;&lt;br style=&quot;scrollbar-color: rgba(168, 169, 170, 0.52) rgb(18, 19, 20); padding: 0px; margin: 0px; font-size: 13px;&quot;&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;start timer&lt;/span&gt;" vertex="1">
+                    <mxGeometry height="80" width="280" x="60" y="100" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>

@@ -1,0 +1,65 @@
+<mxfile host="65bd71144e">
+    <diagram id="partial-storage" name="Partial storage attack">
+        <mxGraphModel dx="991" dy="718" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="600" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="t1" parent="1" style="text;html=0;align=left;fontStyle=1;fontSize=15;" value="1. Initialization: keep a random share p of the plot" vertex="1">
+                    <mxGeometry height="30" width="600" x="40" y="20" as="geometry"/>
+                </mxCell>
+                <mxCell id="select" parent="1" style="rounded=1;whiteSpace=wrap;html=0;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=13;" value="Select a subset A of m outputs&#xa;uniformly at random;&#xa;keep one preimage per output&#xa;(p = m / M)" vertex="1">
+                    <mxGeometry height="100" width="300" x="350" y="65" as="geometry"/>
+                </mxCell>
+                <mxCell id="e1" edge="1" parent="1" style="endArrow=classic;html=0;" target="select" value="">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="280" y="115" as="sourcePoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e2" edge="1" parent="1" source="select" style="endArrow=classic;html=0;" value="">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="720" y="115" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="t2" parent="1" style="text;html=0;align=left;fontStyle=1;fontSize=15;" value="2. Challenge: answer by lookup only (0 evaluations of f_s)" vertex="1">
+                    <mxGeometry height="30" width="700" x="40" y="220" as="geometry"/>
+                </mxCell>
+                <mxCell id="dec" parent="1" style="rhombus;whiteSpace=wrap;html=0;fillColor=#fff2cc;strokeColor=#d6b656;fontStyle=1;fontSize=14;" value="Is y ∈ A?" vertex="1">
+                    <mxGeometry height="110" width="200" x="360" y="280" as="geometry"/>
+                </mxCell>
+                <mxCell id="e3" edge="1" parent="1" style="endArrow=classic;html=0;" target="dec" value="">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="280" y="335" as="sourcePoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e4" edge="1" parent="1" source="dec" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;html=0;strokeColor=#2e7d32;fontColor=#2e7d32;fontStyle=1;" value="yes (prob. p)">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="680" y="295" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="e5" edge="1" parent="1" source="dec" style="edgeStyle=orthogonalEdgeStyle;endArrow=classic;html=0;strokeColor=#b85450;fontColor=#b85450;fontStyle=1;" value="no (prob. 1 − p)">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="680" y="375" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="note" parent="1" style="text;html=0;whiteSpace=wrap;align=left;fontSize=12;fontColor=#555555;" value="Averaged over the choice of A, every output is retained with probability p, so the expected success rate is p." vertex="1">
+                    <mxGeometry height="30" width="940" x="40" y="450" as="geometry"/>
+                </mxCell>
+                <mxCell id="hhBdt1lpjko9gRia7RrP-1" parent="1" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#fff2cc;strokeColor=#d6b656;" value="&lt;b&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;Honest plot&lt;/span&gt;&lt;br style=&quot;scrollbar-color: rgba(168, 169, 170, 0.52) rgb(18, 19, 20); padding: 0px; margin: 0px; font-size: 13px;&quot;&gt;&lt;/b&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;M entries y ↦ x&lt;/span&gt;&lt;br style=&quot;scrollbar-color: rgba(168, 169, 170, 0.52) rgb(18, 19, 20); padding: 0px; margin: 0px; font-size: 13px;&quot;&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;S = 2nM bits&lt;/span&gt;" vertex="1">
+                    <mxGeometry height="90" width="240" x="40" y="70" as="geometry"/>
+                </mxCell>
+                <mxCell id="hhBdt1lpjko9gRia7RrP-2" parent="1" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#fff2cc;strokeColor=#d6b656;" value="&lt;b&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;Stored plot&lt;/span&gt;&lt;br style=&quot;scrollbar-color: rgba(168, 169, 170, 0.52) rgb(18, 19, 20); padding: 0px; margin: 0px; font-size: 13px;&quot;&gt;&lt;/b&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;m = pM entries&lt;/span&gt;&lt;br style=&quot;scrollbar-color: rgba(168, 169, 170, 0.52) rgb(18, 19, 20); padding: 0px; margin: 0px; font-size: 13px;&quot;&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;S_partial = 2nm = pS bits&lt;/span&gt;" vertex="1">
+                    <mxGeometry height="90" width="240" x="720" y="70" as="geometry"/>
+                </mxCell>
+                <mxCell id="hhBdt1lpjko9gRia7RrP-3" parent="1" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="&lt;span style=&quot;font-size: 13px;&quot;&gt;&lt;b&gt;Challenge&lt;/b&gt;&lt;/span&gt;&lt;br style=&quot;scrollbar-color: rgba(168, 169, 170, 0.52) rgb(18, 19, 20); padding: 0px; margin: 0px; font-size: 13px;&quot;&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;y = f_s(r), r ← [N]&lt;/span&gt;" vertex="1">
+                    <mxGeometry height="70" width="240" x="40" y="300" as="geometry"/>
+                </mxCell>
+                <mxCell id="hhBdt1lpjko9gRia7RrP-4" parent="1" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="&lt;span style=&quot;font-size: 13px;&quot;&gt;Return the retained x&lt;/span&gt;&lt;br style=&quot;scrollbar-color: rgba(168, 169, 170, 0.52) rgb(18, 19, 20); padding: 0px; margin: 0px; font-size: 13px;&quot;&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;&lt;b&gt;Trial succeeds&lt;/b&gt;&lt;/span&gt;" vertex="1">
+                    <mxGeometry height="70" width="300" x="680" y="260" as="geometry"/>
+                </mxCell>
+                <mxCell id="hhBdt1lpjko9gRia7RrP-5" parent="1" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;fillColor=#f8cecc;strokeColor=#b85450;" value="&lt;span style=&quot;font-size: 13px;&quot;&gt;No answer&lt;/span&gt;&lt;div&gt;&lt;span style=&quot;font-size: 13px;&quot;&gt;&lt;b&gt;Trial fails&lt;/b&gt;&lt;/span&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="70" width="300" x="680" y="340" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>
