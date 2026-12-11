@@ -1,4 +1,4 @@
-"""Compare PoS 2 answer accuracy and proof acceptance across trials."""
+"""Compare PoS 2 or PoS 3 answer accuracy and proof acceptance across trials."""
 
 import argparse
 import random
@@ -9,6 +9,7 @@ from pos import PoSParams, Verifier
 from pos.cli import challenges_arg
 from pos.provers.hellman import DEFAULT_CHAIN_LENGTH
 from pos.schemes import SimpleScheme
+from pos.schemes.paired import PairedScheme
 from pos.session import STAGE_2_BATCH_DEADLINE_MS, build_prover, submit_batch
 
 DOMAIN_BITS = (8, 12, 16)
@@ -32,28 +33,37 @@ ResultsByBatch = dict[int, dict[tuple[str, float], list[TrialResult]]]
 
 
 def sample_batches(verifier: Verifier, seed: int, trials: int) -> list[list[int]]:
-    # Sample distinct challenge values from the public hash's image.
-    population = sorted({verifier.f(x) for x in range(verifier.scheme.params.N)})
+    domain = range(verifier.scheme.params.N)
+    if isinstance(verifier.scheme, PairedScheme):
+        population = domain
+    else:
+        population = sorted({verifier.f(x) for x in domain})
     rng = random.Random(seed + 100)
     return [rng.sample(population, max(BATCH_SIZES)) for _ in range(trials)]
 
 
-def measure_trials(n_bits: int, trials: int) -> ResultsByBatch:
+def required_answers(stage: int, count: int) -> int:
+    return count if stage == 2 else (count + 1) // 2
+
+
+def measure_trials(n_bits: int, trials: int, stage: int = 2) -> ResultsByBatch:
     results = {count: {setting: [] for setting in PROVER_SETTINGS} for count in BATCH_SIZES}
     for seed in PLOT_SEEDS:
-        scheme = SimpleScheme(PoSParams(n_bits=n_bits, seed=seed))
+        params = PoSParams(n_bits=n_bits, seed=seed, seed_g=seed + 1)
+        scheme = SimpleScheme(params) if stage == 2 else PairedScheme(params)
         verifier = Verifier(scheme)
         batches = sample_batches(verifier, seed, trials)
         for name, fraction in PROVER_SETTINGS:
             prover = build_prover(scheme, name, fraction, QUERY_BUDGET)
             prover.setup()
             for count in BATCH_SIZES:
+                threshold = required_answers(stage, count)
                 for batch in batches:
                     challenges = tuple(batch[:count])
                     answers, elapsed = submit_batch(prover, challenges)
                     valid = sum(verifier.check_answer(y, answer)
                                 for y, answer in zip(challenges, answers, strict=True))
-                    passed = valid == count and elapsed * 1000 <= STAGE_2_BATCH_DEADLINE_MS
+                    passed = valid >= threshold and elapsed * 1000 <= STAGE_2_BATCH_DEADLINE_MS
                     results[count][name, fraction].append(TrialResult(valid / count, passed))
     return results
 
@@ -73,7 +83,7 @@ def recommend(results: dict[int, ResultsByBatch]) -> tuple[int, int]:
 
 
 def draw_comparison(results: dict[int, ResultsByBatch], attack: str,
-                    trials_per_setting: int, path: Path) -> None:
+                    trials_per_setting: int, path: Path, *, stage: int = 2) -> None:
     from matplotlib import pyplot as plt
     from matplotlib.ticker import PercentFormatter
 
@@ -95,17 +105,18 @@ def draw_comparison(results: dict[int, ResultsByBatch], attack: str,
         ax.set_title(f"{count} challenges")
     axes[0, 0].set(ylim=(0, 1.10), yticks=(0, 0.25, 0.5, 0.75, 1))
     axes[0, 0].yaxis.set_major_formatter(PercentFormatter(1))
-    figure.supxlabel("Plot storage retained", y=0.025)
+    figure.supxlabel("Packed storage budget (% of honest plot)", y=0.025)
     figure.supylabel("Mean correct answers (%)", x=0.012)
-    title = f"PoS 2 answer accuracy — {ATTACKS[attack]}"
+    title = f"PoS {stage} answer accuracy — {ATTACKS[attack]}"
     if attack == "timestorage":
         title += f" ({QUERY_BUDGET} queries per miss)"
     elif attack == "hellman":
         title += f" ({DEFAULT_CHAIN_LENGTH} steps, {QUERY_BUDGET} queries per challenge)"
     figure.suptitle(title, y=0.99)
+    rule = "all answers correct" if stage == 2 else "at least half correct"
     figure.text(
         0.5, 0.95,
-        f"Each bar averages {trials_per_setting:,} trials. A proof passes with 100% correct within "
+        f"Each bar averages {trials_per_setting:,} trials. A proof passes with {rule} within "
         f"{STAGE_2_BATCH_DEADLINE_MS:g} ms.",
         ha="center",
     )
@@ -115,6 +126,7 @@ def draw_comparison(results: dict[int, ResultsByBatch], attack: str,
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stage", type=int, choices=(2, 3), default=2)
     parser.add_argument("--trials", type=challenges_arg, default=100, help="trials per plot seed")
     parser.add_argument("--output-dir", type=Path, default=PLOTS_DIR)
     args = parser.parse_args()
@@ -122,16 +134,18 @@ def main() -> None:
     import matplotlib
     matplotlib.use("Agg")
 
-    results = {2**bits: measure_trials(bits, args.trials) for bits in DOMAIN_BITS}
+    results = {2**bits: measure_trials(bits, args.trials, args.stage) for bits in DOMAIN_BITS}
     best_n, best_count = recommend(results)
-    print(f"Recommended: N = {best_n:,}, {best_count} challenges, threshold {best_count}/{best_count}")
+    threshold = required_answers(args.stage, best_count)
+    print(f"Recommended: N = {best_n:,}, {best_count} challenges, threshold {threshold}/{best_count}")
     for (name, fraction), trials in results[best_n][best_count].items():
         label = "Honest" if name == "honest" else f"{ATTACKS[name]}, {fraction:.0%} retained"
         print(f"{label}: {pass_rate(trials):.1%} passed")
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    for attack, slug in (("partial", "partial-storage"), ("timestorage", "time-storage"), ("hellman", "hellman")):
-        path = args.output_dir / f"correct-answers-{slug}.png"
-        draw_comparison(results, attack, args.trials * len(PLOT_SEEDS), path)
+    for attack, slug in (("partial", "partial-storage"), ("timestorage", "time-storage"),
+                         ("hellman", "hellman-fixed-storage")):
+        path = args.output_dir / f"pos{args.stage}-{slug}.png"
+        draw_comparison(results, attack, args.trials * len(PLOT_SEEDS), path, stage=args.stage)
         print(f"Plot: {path}")
 
 

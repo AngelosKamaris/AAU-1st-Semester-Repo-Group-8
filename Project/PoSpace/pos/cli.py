@@ -16,8 +16,10 @@ from pos.params import MAX_N_BITS, SEED_BITS
 def int_in_range(low: int, high: Optional[int] = None) -> Callable[[str], int]:
     """argparse type: an integer with low <= value (<= high)."""
     def parse(text: str) -> int:
-        try: value = int(text)
-        except ValueError: raise argparse.ArgumentTypeError(f"{text!r} is not an integer") from None
+        try:
+            value = int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"{text!r} is not an integer") from None
         if value < low or (high is not None and value > high):
             where = f"between {low} and {high}" if high is not None else f"at least {low}"
             raise argparse.ArgumentTypeError(f"must be {where}, got {value}")
@@ -27,9 +29,12 @@ def int_in_range(low: int, high: Optional[int] = None) -> Callable[[str], int]:
 
 def fraction(text: str) -> float:
     """argparse type: a number from 0 to 1 (nan and inf are rejected)."""
-    try: value = float(text)
-    except ValueError: raise argparse.ArgumentTypeError(f"{text!r} is not a number") from None
-    if not 0.0 <= value <= 1.0: raise argparse.ArgumentTypeError(f"must be between 0 and 1, got {text}")
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number") from None
+    if not 0.0 <= value <= 1.0:
+        raise argparse.ArgumentTypeError(f"must be between 0 and 1, got {text}")
     return value
 
 

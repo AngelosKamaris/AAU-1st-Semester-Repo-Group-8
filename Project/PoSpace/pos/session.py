@@ -4,9 +4,10 @@ import time
 from typing import Optional
 
 from pos.provers import HellmanProver, HonestProver, PartialStorageProver, Prover, TimeStorageProver
-from pos.provers.hellman import DEFAULT_CHAIN_LENGTH
+from pos.provers.hellman import DEFAULT_CHAIN_LENGTH, PairedHellmanProver
+from pos.provers.time_storage import PairedTimeStorageProver
 from pos.schemes.base import Scheme
-from pos.schemes.simple import SimpleScheme
+from pos.schemes.paired import PairedScheme
 from pos.verifier import Verifier
 
 PROVERS = ("honest", "partial", "timestorage", "hellman")
@@ -20,15 +21,15 @@ def build_prover(scheme: Scheme, name: str, fraction: Optional[float] = None,
     if name == "honest":
         return HonestProver(scheme)
     if name == "hellman":
-        if not isinstance(scheme, SimpleScheme):
-            raise ValueError("the Hellman prover requires the simple scheme")
-        return HellmanProver(scheme, fraction, online_query_budget, chain_length)
+        prover_type = PairedHellmanProver if isinstance(scheme, PairedScheme) else HellmanProver
+        return prover_type(scheme, fraction, online_query_budget, chain_length)
     if fraction is None:
         fraction = 0.5
     if name == "partial":
         return PartialStorageProver(scheme, fraction, rng_seed=scheme.params.seed)
     if name == "timestorage":
-        return TimeStorageProver(scheme, fraction, scheme.params.seed, online_query_budget)
+        prover_type = PairedTimeStorageProver if isinstance(scheme, PairedScheme) else TimeStorageProver
+        return prover_type(scheme, fraction, scheme.params.seed, online_query_budget)
     raise ValueError(f"unknown prover {name}")
 
 
@@ -42,11 +43,16 @@ def initialize(prover: Prover) -> None:
     print(f"  table entries:     {len(prover.plot)}")
     print(f"  plot storage:      {(prover.plot.storage_bits() + 7) // 8:,} packed bytes")
     print(f"  storage:           {prover.storage_bits():,} bits")
-    if isinstance(prover, HellmanProver) and prover.honest_storage_bits:
-        ratio = prover.storage_bits() / prover.honest_storage_bits
-        print(f"  honest plot:       {prover.honest_storage_bits:,} packed bits")
-        print(f"  storage vs honest: {ratio:.1%}")
-    if isinstance(prover, HonestProver):
+    if isinstance(prover, HellmanProver):
+        if prover.catalogue_storage_bits:
+            print(f"  pair catalogue:    {prover.catalogue_storage_bits:,} packed bits")
+        if prover.honest_storage_bits:
+            ratio = prover.storage_bits() / prover.honest_storage_bits
+            print(f"  honest plot:       {prover.honest_storage_bits:,} packed bits")
+            print(f"  storage vs honest: {ratio:.1%}")
+    elif isinstance(prover.scheme, PairedScheme):
+        print(f"  plot coverage:     {len(prover.plot) / params.N:.1%}")
+    elif isinstance(prover, HonestProver):
         print(f"  distinct outputs:  {len(prover.plot):,}")
         print(f"  collisions:        {params.N - len(prover.plot):,}")
     print(f"  setup evaluations: {prover.queries:,}")

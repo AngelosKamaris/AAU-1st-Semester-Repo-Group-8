@@ -163,6 +163,7 @@ class TestCommandLineValidation(unittest.TestCase):
             ["--time-limit-ms", "0"],
             ["--stage", "1", "--threshold", "1"],
             ["--stage", "2", "--challenges", "1", "--threshold", "2"],
+            ["--stage", "3", "--challenges", "1", "--threshold", "2"],
             ["--online-query-budget", "-1"],
         ):
             with self.subTest(args=args):
@@ -183,7 +184,7 @@ class TestCommandLineValidation(unittest.TestCase):
                 "--challenges",
                 "3",
                 "--challenge-seed",
-                "3",
+                "0",
                 "--time-limit-ms",
                 "10",
                 "--prover",
@@ -198,7 +199,7 @@ class TestCommandLineValidation(unittest.TestCase):
         self.assertIn("2/3 answers valid", run.stdout)
         self.assertIn("Proof rejected", run.stdout)
         self.assertIn("Challenges attempted: 3/3", run.stdout)
-        self.assertEqual(run.stdout.count(" y = "), 3)
+        self.assertEqual(run.stdout.count(" y = "), 1)
         override = subprocess.run([*run.args, "--threshold", "2"], capture_output=True, text=True)
         self.assertEqual(override.returncode, 0, override.stderr)
         self.assertIn("Proof accepted", override.stdout)
@@ -209,20 +210,21 @@ class TestCommandLineValidation(unittest.TestCase):
         prover.setup()
         for elapsed, accepted, status in ((0.001, 1, "on time"), (0.002, 0, "timed out")):
             verifier = Verifier(scheme, max_response_time_ms=1)
-            challenge = verifier.f(0)
+            challenges_to_answers = {verifier.f(x): x for x in range(scheme.params.N)}
+            expected = tuple(challenges_to_answers)[:3]
             output = io.StringIO()
 
             def submit(challenges):
-                self.assertEqual(draw.call_count, 3)
-                self.assertEqual(challenges, (challenge,) * 3)
-                return (0,) * 3
+                draw.assert_called_once_with(3)
+                self.assertEqual(challenges, expected)
+                return tuple(challenges_to_answers[y] for y in challenges)
 
             with self.subTest(status=status), redirect_stdout(output), \
                     patch("pos.session.time.perf_counter", side_effect=(0, elapsed, elapsed, elapsed)), \
-                    patch.object(verifier, "new_challenge", return_value=challenge) as draw, \
+                    patch.object(verifier, "new_batch", return_value=expected) as draw, \
                     patch.object(prover, "answer_batch", side_effect=submit) as respond:
                 self.assertEqual(run_trials(prover, verifier, count=3, trials=1, batch=True), accepted)
-                respond.assert_called_once_with((challenge,) * 3)
+                respond.assert_called_once_with(expected)
             self.assertIn(f"Submission {status}", output.getvalue())
             self.assertIn("3/3 answers valid", output.getvalue())
 
@@ -246,11 +248,12 @@ class TestCommandLineValidation(unittest.TestCase):
                 "--stage",
                 "2",
                 "--n-bits",
-                "4",
+                "8",
                 "--challenge-seed",
                 "42",
                 "--time-limit-ms",
                 "1000",
+                "--verbose",
             ],
             capture_output=True,
             text=True,
@@ -258,10 +261,11 @@ class TestCommandLineValidation(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn(f"Challenges attempted: {STAGE_2_CHALLENGES}/{STAGE_2_CHALLENGES}", run.stdout)
         self.assertIn("Proof accepted", run.stdout)
-        scheme = SimpleScheme(PoSParams(n_bits=4))
+        scheme = SimpleScheme(PoSParams(n_bits=8))
         function = scheme.new_function()
         rng = random.Random(42)
-        expected = [function(rng.randrange(scheme.params.N)) for _ in range(STAGE_2_CHALLENGES)]
+        outputs = sorted({function(x) for x in range(scheme.params.N)})
+        expected = rng.sample(outputs, STAGE_2_CHALLENGES)
         self.assertEqual([int(line.split()[3]) for line in run.stdout.splitlines() if " y = " in line], expected)
 
 
