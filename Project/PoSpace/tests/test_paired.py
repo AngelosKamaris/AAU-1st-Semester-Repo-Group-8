@@ -97,10 +97,13 @@ class TestPaired(unittest.TestCase):
 
     def test_cli_measures_coverage_before_an_explicit_threshold(self):
         args = [sys.executable, "main.py", "--stage", "3", "--n-bits", "5", "--seed-f", "3",
-                "--seed-g", "7", "--challenges", "10", "--challenge-seed", "42"]
+                "--seed-g", "7", "--challenges", "10", "--challenge-seed", "42",
+                "--time-limit-ms", "1000"]
         pilot = subprocess.run(args, capture_output=True, text=True)
         self.assertEqual(pilot.returncode, 0, pilot.stderr)
         self.assertIn("plot coverage:", pilot.stdout)
+        self.assertIn("Response limit: 1000 ms per batch", pilot.stdout)
+        self.assertEqual(pilot.stdout.count("Submission on time"), 1)
         self.assertNotIn("Trials accepted:", pilot.stdout)
         plot = self.scheme.build_plot(self.function)
         rng = random.Random(42)

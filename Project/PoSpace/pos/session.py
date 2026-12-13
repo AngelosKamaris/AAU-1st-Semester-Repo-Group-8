@@ -84,7 +84,10 @@ def run_trials(
         on_time = True
         valid_count = 0
         if batch:
-            challenges = verifier.new_batch(count)
+            if isinstance(verifier.scheme, PairedScheme):
+                challenges = tuple(verifier.new_challenge() for _ in range(count))
+            else:
+                challenges = verifier.new_batch(count)
             answers, response_time = submit_batch(prover, challenges)
             response_ms = response_time * 1000
             response_seconds += response_time
