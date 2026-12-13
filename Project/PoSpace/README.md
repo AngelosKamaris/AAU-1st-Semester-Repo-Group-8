@@ -188,7 +188,7 @@ python -m experiments.run_all
 ```
 
 This runs the timed experiments sequentially and writes ten PNGs to
-`Project/Diagramms/PoSpace/plots/` and two per-seed CSVs to the neighboring
+`Project/Diagramms/PoSpace/plots/` and four supporting CSVs to the neighboring
 `csv/` directory. Git ignores both output folders. For a smaller check that
 keeps those outputs separate, use a temporary output directory.
 
@@ -275,11 +275,12 @@ python main.py --stage 3 --n-bits 12 --challenges 100 --trials 10 --challenge-se
 python main.py --stage 3 --prover hellman --n-bits 12 --chain-length 8 --trials 10
 ```
 
-Use `--threshold 5 --challenges 10` to require five valid answers.
-If you supply `--time-limit-ms` to the PoS 3 demo, it applies to each
-answer. In the PoS 3 plotting experiments, a batch passes if at least
-half of its answers are correct and the whole submission arrives within
-5 ms.
+PoS 3 sends all challenges for a trial in one batch. Use
+`--threshold 5 --challenges 10` to require five valid answers. The demo
+is untimed by default. If you supply `--time-limit-ms`, it applies to the
+complete batch submission. In the PoS 3 plotting experiments, a batch
+passes if at least half of its answers are correct and the whole
+submission arrives within 0.05 ms.
 
 ### Hellman on paired inputs
 
@@ -295,12 +296,13 @@ chains.
 
 ### Reading the plots
 
-The fixed-storage plots compare the mean fraction of correct answers at
-25%, 50%, and 75% of honest packed storage. Time/storage and Hellman have
+The fixed-storage plots show proof acceptance and mean answer accuracy at
+25%, 50%, and 75% of honest packed storage. The timed plots use one
+0.05 ms deadline for the complete batch. Time/storage and Hellman have
 a 128-evaluation budget per challenge. Correct answers still count
 toward answer accuracy if a batch arrives late.
 
 The full-coverage Hellman plots show storage relative to the honest plot
 and the fraction of complete trials that pass the deadline and answer
-threshold. The PoS 3 chart includes the honest prover timed on the same
-random batches.
+threshold. Both charts include the honest prover timed on the same
+random batches as the Hellman prover.
