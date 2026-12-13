@@ -1,6 +1,7 @@
 """Compare PoS 2 or PoS 3 answer accuracy and proof acceptance across trials."""
 
 import argparse
+import csv
 import random
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,10 +11,11 @@ from pos.cli import challenges_arg
 from pos.provers.hellman import DEFAULT_CHAIN_LENGTH
 from pos.schemes import SimpleScheme
 from pos.schemes.paired import PairedScheme
-from pos.session import STAGE_2_BATCH_DEADLINE_MS, build_prover, submit_batch
+from pos.session import build_prover, submit_batch
 
 DOMAIN_BITS = (8, 12, 16)
 BATCH_SIZES = (10, 25, 50, 100)
+BATCH_DEADLINE_MS = 0.05
 PLOT_SEEDS = (1, 2, 3)
 STORAGE_FRACTIONS = (0.25, 0.5, 0.75)
 QUERY_BUDGET = 128
@@ -63,7 +65,7 @@ def measure_trials(n_bits: int, trials: int, stage: int = 2) -> ResultsByBatch:
                     answers, elapsed = submit_batch(prover, challenges)
                     valid = sum(verifier.check_answer(y, answer)
                                 for y, answer in zip(challenges, answers, strict=True))
-                    passed = valid >= threshold and elapsed * 1000 <= STAGE_2_BATCH_DEADLINE_MS
+                    passed = valid >= threshold and elapsed * 1000 <= BATCH_DEADLINE_MS
                     results[count][name, fraction].append(TrialResult(valid / count, passed))
     return results
 
@@ -91,14 +93,16 @@ def draw_comparison(results: dict[int, ResultsByBatch], attack: str,
     labels = [f"{retained:.0%}" for retained in STORAGE_FRACTIONS] + ["100%\n(honest)"]
     figure, axes = plt.subplots(len(results), len(BATCH_SIZES), figsize=(13, 8),
                                 sharex=True, sharey=True, layout="constrained")
-    figure.get_layout_engine().set(rect=(0.03, 0.08, 0.97, 0.87))
+    figure.get_layout_engine().set(rect=(0.03, 0.08, 0.95, 0.77))
     for row, (n, batches) in zip(axes, results.items(), strict=True):
         row[0].set_ylabel(f"N = {n:,}")
         for ax, by_prover in zip(row, batches.values(), strict=True):
             averages = [sum(trial.correct_fraction for trial in by_prover[prover]) / trials_per_setting
                         for prover in provers]
-            bars = ax.bar(labels, averages, color=("tab:orange", "tab:green", "tab:red", "tab:blue"))
-            ax.bar_label(bars, labels=[f"{average:.0%}" for average in averages], padding=3, fontsize=8)
+            acceptance = [pass_rate(by_prover[prover]) for prover in provers]
+            bars = ax.bar(labels, acceptance, color="tab:blue", alpha=0.8)
+            ax.scatter(labels, averages, facecolors="white", edgecolors="#252525", s=24, zorder=3)
+            ax.bar_label(bars, labels=[f"{rate:.0%}" for rate in acceptance], padding=3, fontsize=8)
             ax.grid(axis="y", alpha=0.2)
             ax.set_axisbelow(True)
     for ax, count in zip(axes[0], BATCH_SIZES, strict=True):
@@ -106,8 +110,8 @@ def draw_comparison(results: dict[int, ResultsByBatch], attack: str,
     axes[0, 0].set(ylim=(0, 1.10), yticks=(0, 0.25, 0.5, 0.75, 1))
     axes[0, 0].yaxis.set_major_formatter(PercentFormatter(1))
     figure.supxlabel("Packed storage budget (% of honest plot)", y=0.025)
-    figure.supylabel("Mean correct answers (%)", x=0.012)
-    title = f"PoS {stage} answer accuracy — {ATTACKS[attack]}"
+    figure.supylabel("Rate (%)", x=0.012)
+    title = f"PoS {stage} proof acceptance and answer accuracy — {ATTACKS[attack]}"
     if attack == "timestorage":
         title += f" ({QUERY_BUDGET} queries per miss)"
     elif attack == "hellman":
@@ -116,9 +120,10 @@ def draw_comparison(results: dict[int, ResultsByBatch], attack: str,
     rule = "all answers correct" if stage == 2 else "at least half correct"
     figure.text(
         0.5, 0.95,
-        f"Each bar averages {trials_per_setting:,} trials. A proof passes with {rule} within "
-        f"{STAGE_2_BATCH_DEADLINE_MS:g} ms.",
+        f"Bars show proof acceptance and dots show mean answer accuracy ({trials_per_setting:,} trials per setting).\n"
+        f"A proof passes with {rule} and a complete submission within {BATCH_DEADLINE_MS:g} ms.",
         ha="center",
+        va="top",
     )
     figure.savefig(path, dpi=160)
     plt.close(figure)
@@ -129,6 +134,7 @@ def main() -> None:
     parser.add_argument("--stage", type=int, choices=(2, 3), default=2)
     parser.add_argument("--trials", type=challenges_arg, default=100, help="trials per plot seed")
     parser.add_argument("--output-dir", type=Path, default=PLOTS_DIR)
+    parser.add_argument("--csv-path", type=Path, help="write the proof acceptance and accuracy behind the plots")
     args = parser.parse_args()
 
     import matplotlib
@@ -147,6 +153,19 @@ def main() -> None:
         path = args.output_dir / f"pos{args.stage}-{slug}.png"
         draw_comparison(results, attack, args.trials * len(PLOT_SEEDS), path, stage=args.stage)
         print(f"Plot: {path}")
+    if args.csv_path is not None:
+        args.csv_path.parent.mkdir(parents=True, exist_ok=True)
+        with args.csv_path.open("w", newline="", encoding="utf-8") as file:
+            writer = csv.writer(file)
+            writer.writerow(("stage", "deadline_ms", "domain_size", "challenges", "prover",
+                             "retained_fraction", "trials", "proofs_passed", "answer_accuracy"))
+            for n, batches in results.items():
+                for count, by_prover in batches.items():
+                    for (name, fraction), trials in by_prover.items():
+                        writer.writerow((args.stage, BATCH_DEADLINE_MS, n, count, name, fraction, len(trials),
+                                         sum(trial.passed for trial in trials),
+                                         sum(trial.correct_fraction for trial in trials) / len(trials)))
+        print(f"CSV: {args.csv_path}")
 
 
 if __name__ == "__main__":

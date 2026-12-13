@@ -57,15 +57,18 @@ def main() -> None:
 
     output = args.output_dir.resolve()
     plots = output / "plots"
+    csv = output / "csv"
     plots.mkdir(parents=True, exist_ok=True)
     draw_pos1(plots / "pos1-storage.png", 30 if args.quick else 300)
 
     quick_trials = ("--trials", "1") if args.quick else ()
     quick_chains = ("--seeds", "1", "--trials", "1", "--chain-length", "1", "4") if args.quick else ()
     experiments = (
-        ("experiments.thresholds", "--stage", "2", "--output-dir", str(plots), *quick_trials),
+        ("experiments.thresholds", "--stage", "2", "--output-dir", str(plots),
+         "--csv-path", str(csv / "pos2-fixed-storage.csv"), *quick_trials),
         ("experiments.hellman_storage", "--output-dir", str(output), *quick_chains),
-        ("experiments.thresholds", "--stage", "3", "--output-dir", str(plots), *quick_trials),
+        ("experiments.thresholds", "--stage", "3", "--output-dir", str(plots),
+         "--csv-path", str(csv / "pos3-fixed-storage.csv"), *quick_trials),
         ("experiments.paired_hellman", "--output-dir", str(output), *quick_chains),
         ("experiments.tradeoffs", "--output-dir", str(plots)),
     )

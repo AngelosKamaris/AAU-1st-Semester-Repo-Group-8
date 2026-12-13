@@ -29,7 +29,8 @@ def main() -> None:
                         help="minimum valid answers per Stage 2 or 3 trial (Stage 2 defaults to all)")
     parser.add_argument("--trials", type=challenges_arg, default=1, help="number of independent trials")
     parser.add_argument("--time-limit-ms", type=positive_milliseconds,
-                        help=f"response deadline (Stage 2: {STAGE_2_BATCH_DEADLINE_MS:g} ms per batch by default)")
+                        help=f"deadline per batch (Stage 2 defaults to {STAGE_2_BATCH_DEADLINE_MS:g} ms, "
+                             "Stage 3 is untimed by default)")
     parser.add_argument("--online-query-budget", type=int_in_range(0),
                         help="maximum online function evaluations per challenge")
     parser.add_argument("--chain-length", type=challenges_arg, default=DEFAULT_CHAIN_LENGTH,
@@ -72,7 +73,8 @@ def main() -> None:
     print(f"\nStage {stage}: {count} challenges per trial ({rule})")
     accepted = run_trials(
         prover, verifier, count, args.trials,
-        require_all=not paired, threshold=threshold, batch=stage == 2, verbose=args.verbose,
+        require_all=not paired, threshold=threshold, batch=stage in (2, 3),
+        verbose=args.verbose or paired,
     )
     if accepted == 0 and args.trials == 1:
         raise SystemExit(1)
