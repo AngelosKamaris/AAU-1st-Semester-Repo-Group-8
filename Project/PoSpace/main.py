@@ -65,7 +65,8 @@ def main() -> None:
     print(f"\nStage {stage}: {count} challenges per trial ({rule})")
     accepted = run_trials(
         prover, verifier, count, args.trials,
-        require_all=not paired, threshold=threshold, batch=stage == 2, verbose=args.verbose,
+        require_all=not paired, threshold=threshold, batch=stage in (2, 3),
+        verbose=args.verbose or paired,
     )
     if accepted == 0 and args.trials == 1: raise SystemExit(1)
 
