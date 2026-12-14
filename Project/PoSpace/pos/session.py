@@ -5,24 +5,32 @@ from typing import Optional
 
 from pos.provers import HellmanProver, HonestProver, PartialStorageProver, Prover, TimeStorageProver
 from pos.provers.hellman import DEFAULT_CHAIN_LENGTH, PairedHellmanProver
+from pos.provers.nested_hellman import DEFAULT_INNER_CHAIN_LENGTH, PairedNestedHellmanProver
 from pos.provers.time_storage import PairedTimeStorageProver
 from pos.schemes.base import Scheme
 from pos.schemes.paired import PairedScheme
 from pos.verifier import Verifier
 
-PROVERS = ("honest", "partial", "timestorage", "hellman")
+PROVERS = ("honest", "partial", "timestorage", "hellman", "nestedhellman")
 STAGE_2_CHALLENGES = 100
 STAGE_2_BATCH_DEADLINE_MS = 5.0
 
 
-def build_prover(scheme: Scheme, name: str, fraction: Optional[float] = None,
-                 online_query_budget: Optional[int] = None, *,
-                 chain_length: int = DEFAULT_CHAIN_LENGTH) -> Prover:
+def build_prover(scheme: Scheme, name: str, fraction: Optional[float] = None, online_query_budget: Optional[int] = None, *, chain_length: int = DEFAULT_CHAIN_LENGTH, inner_chain_length: int = DEFAULT_INNER_CHAIN_LENGTH) -> Prover:
     if name == "honest":
         return HonestProver(scheme)
     if name == "hellman":
         prover_type = PairedHellmanProver if isinstance(scheme, PairedScheme) else HellmanProver
         return prover_type(scheme, fraction, online_query_budget, chain_length)
+    if name == "nestedhellman":
+        if not isinstance(scheme, PairedScheme): raise ValueError("the nestedhellman prover needs the paired scheme (--stage 3)")
+        return PairedNestedHellmanProver(scheme, fraction, online_query_budget, chain_length, inner_chain_length)
+    #     return PairedNestedHellmanProver(
+    #     scheme,
+    #     online_query_budget=online_query_budget,
+    #     chain_length=chain_length,
+    #     inner_chain_length=inner_chain_length,
+    # )
     if fraction is None:
         fraction = 0.5
     if name == "partial":
@@ -50,6 +58,9 @@ def initialize(prover: Prover) -> None:
             ratio = prover.storage_bits() / prover.honest_storage_bits
             print(f"  honest plot:       {prover.honest_storage_bits:,} packed bits")
             print(f"  storage vs honest: {ratio:.1%}")
+        if isinstance(prover, PairedNestedHellmanProver):
+            print(f"  inner chains:      {prover.inner_storage_bits:,} bits ({prover.inner_chain_length} steps each) --> inverts f")
+            print(f"  outer chains:      {prover.outer_storage_bits:,} bits ({prover.chain_length} steps each) --> inverts g_f")
     elif isinstance(prover.scheme, PairedScheme):
         print(f"  plot coverage:     {len(prover.plot) / params.N:.1%}")
     elif isinstance(prover, HonestProver):
