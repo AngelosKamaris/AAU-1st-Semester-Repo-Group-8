@@ -48,6 +48,14 @@ class TestHellman(unittest.TestCase):
             if answer is not None:
                 self.assertTrue(verifier.check_answer(y, answer))
 
+    def test_setup_keeps_whole_chains_within_storage_budget(self):
+        prover = HellmanProver(self.scheme, .5, chain_length=1)
+        prover.f = CollisionFunction()
+        prover.setup()
+
+        self.assertEqual(prover.honest_storage_bits, 18)
+        self.assertEqual(prover.storage_bits(), 6)
+
     def test_automatic_storage_covers_all_challenges(self):
         verifier = Verifier(self.scheme)
         challenges = {verifier.f(x) for x in range(self.scheme.params.N)}

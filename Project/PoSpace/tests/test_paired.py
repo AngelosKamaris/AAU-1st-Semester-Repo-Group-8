@@ -12,6 +12,7 @@ from pos.provers.hellman import PairedHellmanProver
 from pos.provers.time_storage import PairedTimeStorageProver
 from pos.schemes import SimpleScheme
 from pos.schemes.paired import PairedScheme
+from pos.session import build_prover
 
 
 class TestPaired(unittest.TestCase):
@@ -95,23 +96,28 @@ class TestPaired(unittest.TestCase):
         self.assertEqual(work[0], work[1])
         self.assertGreater(work[0], 0)
 
-    def test_cli_measures_coverage_before_an_explicit_threshold(self):
+    def test_cli_requires_half_of_each_batch_rounded_up(self):
         args = [sys.executable, "main.py", "--stage", "3", "--n-bits", "5", "--seed-f", "3",
-                "--seed-g", "7", "--challenges", "10", "--challenge-seed", "42",
+                "--seed-g", "7", "--challenges", "9", "--challenge-seed", "42",
                 "--time-limit-ms", "1000"]
         pilot = subprocess.run(args, capture_output=True, text=True)
-        self.assertEqual(pilot.returncode, 0, pilot.stderr)
+        plot = self.scheme.build_plot(self.function)
+        rng = random.Random(42)
+        valid = sum(plot.lookup(rng.randrange(self.params.N)) is not None for _ in range(9))
+        self.assertEqual(pilot.returncode, int(valid < 5), pilot.stderr)
         self.assertIn("plot coverage:", pilot.stdout)
         self.assertIn("Response limit: 1000 ms per batch", pilot.stdout)
         self.assertEqual(pilot.stdout.count("Submission on time"), 1)
-        self.assertNotIn("Trials accepted:", pilot.stdout)
-        plot = self.scheme.build_plot(self.function)
-        rng = random.Random(42)
-        valid = sum(plot.lookup(rng.randrange(self.params.N)) is not None for _ in range(10))
-        self.assertIn(f"Valid answers: {valid}/10", pilot.stdout)
-        for threshold, exit_code in ((valid, 0), (valid + 1, 1)):
-            scored = subprocess.run([*args, "--threshold", str(threshold)], capture_output=True, text=True)
-            self.assertEqual(scored.returncode, exit_code, scored.stderr)
+        self.assertIn(f"Valid answers: {valid}/9", pilot.stdout)
+        self.assertIn("requires 5/9 correct", pilot.stdout)
+        self.assertIn(f"Trials accepted: {int(valid >= 5)}/1", pilot.stdout)
+        override = subprocess.run([*args, "--threshold", "4"], capture_output=True, text=True)
+        self.assertEqual(override.returncode, 2, override.stderr)
+
+    def test_nested_hellman_counts_both_tables_inside_the_storage_budget(self):
+        prover = build_prover(self.scheme, "nestedhellman", 0.1, inner_chain_length=1)
+        prover.setup()
+        self.assertLessEqual(prover.storage_bits(), int(0.1 * prover.honest_storage_bits))
 
     def test_hellman_recovers_paired_outputs_and_counts_catalogue_storage(self):
         plot = self.scheme.build_plot(self.function)

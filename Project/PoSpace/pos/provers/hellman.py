@@ -2,10 +2,12 @@
 
 import random
 from math import inf
+from typing import Any
 
 from pos.plot import Plot
 from pos.provers.base import Prover
 from pos.schemes.base import Scheme
+from pos.schemes.nested import NestedScheme, Witness
 from pos.schemes.paired import PairedScheme
 
 DEFAULT_CHAIN_LENGTH = 8
@@ -54,11 +56,8 @@ class HellmanProver(Prover):
             start_count = len(states)
         else:
             uncovered = None
-            if self.catalogue_storage_bits:
-                available = int(self.fraction * self.honest_storage_bits) - self.catalogue_storage_bits
-                start_count = max(0, available // entry_bits)
-            else:
-                start_count = round(self.fraction * len(outputs))
+            available = int(self.fraction * self.honest_storage_bits) - self.catalogue_storage_bits
+            start_count = max(0, available // entry_bits)
         starts = random.Random(self.scheme.params.seed).sample(states, min(start_count, len(states)))
         endpoints: dict[int, list[int]] = {}
         for start in starts:
@@ -92,10 +91,10 @@ class HellmanProver(Prover):
     def _reduce(self, output: int) -> int:
         return output
 
-    def _preimage(self, state: int) -> int | tuple[int, int]:
+    def _preimage(self, state: int) -> Any:
         return state
 
-    def answer(self, y: int) -> int | tuple[int, int] | None:
+    def answer(self, y: int) -> Any:
         if not self.scheme.is_domain_element(y) or not self.plot:
             return None
         limit = inf if self.online_query_budget is None else self.queries + self.online_query_budget
@@ -150,3 +149,37 @@ class PairedHellmanProver(HellmanProver):
 
     def _preimage(self, state: int) -> tuple[int, int]:
         return self.pairs[state]
+
+
+class NestedHellmanProver(HellmanProver):
+    """Reduce outputs to indices in a retained catalogue of complete witnesses."""
+
+    scheme: NestedScheme
+
+    def setup(self) -> None:
+        super().setup()
+        if not self.plot:
+            self.witnesses.clear()
+
+    def _chain_domain(self) -> tuple[range, set[int], int]:
+        self.witnesses: list[Witness] = []
+        outputs = set()
+        if self.fraction != 0:
+            for output, witness in self.scheme.witness_outputs(self.f):
+                outputs.add(output)
+                self.witnesses.append(witness)
+        entry_bits = self.scheme.witness_bits + self.scheme.params.n_bits
+        return range(len(self.witnesses)), outputs, entry_bits
+
+    @property
+    def catalogue_storage_bits(self) -> int:
+        return len(self.witnesses) * self.scheme.witness_bits if self.witnesses else 0
+
+    def _hash_state(self, state: int) -> int:
+        return self.scheme.hash_witness(self.f, self.witnesses[state])
+
+    def _reduce(self, output: int) -> int:
+        return output % len(self.witnesses)
+
+    def _preimage(self, state: int) -> Witness:
+        return self.witnesses[state]

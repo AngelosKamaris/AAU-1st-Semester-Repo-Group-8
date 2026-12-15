@@ -61,12 +61,12 @@ class TimeStorageProver(PartialStorageProver):
 
 
 class PairedTimeStorageProver(TimeStorageProver):
-    """Keep only the retained plot entries; rebuild public pair candidates on a miss."""
+    """Keep the retained plot entries and rebuild witness candidates on a miss."""
 
     def setup(self) -> None:
         PartialStorageProver.setup(self)
 
-    def answer(self, y: int) -> Optional[tuple[int, int]]:
+    def answer(self, y: int) -> Optional[Any]:
         pair = self.plot.lookup(y)
         if pair is not None:
             return pair

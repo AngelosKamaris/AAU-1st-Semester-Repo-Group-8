@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-MAX_N_BITS = 24 # The table has N = 2**n_bits entries
+MAX_N_BITS = 32 # The table has N = 2**n_bits entries
 SEED_BITS = 128 # HashFunction stores the seed in a 16-byte key.
 
 @dataclass(frozen=True)
