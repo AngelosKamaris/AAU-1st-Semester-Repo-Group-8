@@ -2,20 +2,18 @@
 
 import argparse
 import csv
-from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from statistics import mean
 
-from experiments.thresholds import BATCH_DEADLINE_MS, BATCH_SIZES, DOMAIN_BITS, PLOTS_DIR, sample_batches
+from experiments.thresholds import BATCH_SIZES, DOMAIN_BITS, PLOTS_DIR, QUERY_BUDGET, sample_batches
 from pos import PoSParams, Verifier
 from pos.cli import challenges_arg
-from pos.provers import HonestProver, Prover
 from pos.provers.hellman import DEFAULT_CHAIN_LENGTH, HellmanProver
 from pos.schemes.simple import SimpleScheme
-from pos.session import submit_batch
+from pos.session import STAGE_2_BATCH_DEADLINE_MS, required_answers, submit_batch
 
-CHAIN_LENGTHS = (1, 4, DEFAULT_CHAIN_LENGTH, 16)
+CHAIN_LENGTHS = (2, 4, DEFAULT_CHAIN_LENGTH, 16)
 
 
 @dataclass(frozen=True)
@@ -36,43 +34,32 @@ class Measurement:
 
 
 @dataclass(frozen=True)
-class SingleInputMeasurement(Measurement):
-    honest_proofs_passed: int
+class Stage2Measurement(Measurement):
+    threshold: int
 
 
-def score_batches(prover: Prover, verifier: Verifier, batches: list[list[int]],
-                  count: int, threshold: int) -> tuple[int, int]:
-    correct = passed = 0
-    for batch in batches:
-        challenges = tuple(batch[:count])
-        answers, elapsed = submit_batch(prover, challenges)
-        valid = sum(verifier.check_answer(y, answer)
-                    for y, answer in zip(challenges, answers, strict=True))
-        correct += valid
-        passed += valid >= threshold and elapsed * 1000 <= BATCH_DEADLINE_MS
-    return correct, passed
-
-
-def measure_seed(n_bits: int, seed: int, lengths: list[int], trials: int) -> Iterator[SingleInputMeasurement]:
+def measure_seed(n_bits: int, seed: int, chain_length: int, trials: int) -> list[Stage2Measurement]:
     scheme = SimpleScheme(PoSParams(n_bits=n_bits, seed=seed))
-    honest = HonestProver(scheme)
-    honest.setup()
+    hellman = HellmanProver(scheme, online_query_budget=QUERY_BUDGET, chain_length=chain_length)
+    hellman.setup()
     verifier = Verifier(scheme)
     batches = sample_batches(verifier, seed, trials)
-    honest_passes = {
-        count: score_batches(honest, verifier, batches, count, count)[1]
-        for count in BATCH_SIZES
-    }
-    honest_bits = honest.storage_bits()
-    for length in lengths:
-        prover = HellmanProver(scheme, chain_length=length)
-        prover.setup()
-        for count in BATCH_SIZES:
-            correct, passed = score_batches(prover, verifier, batches, count, count)
-            yield SingleInputMeasurement(
-                scheme.params.N, seed, length, count, prover.storage_bits(),
-                honest_bits, trials, correct, passed, honest_passes[count],
-            )
+    measurements = []
+    for count in BATCH_SIZES:
+        threshold = required_answers(2, count)
+        correct = passed = 0
+        for batch in batches:
+            challenges = tuple(batch[:count])
+            answers, elapsed = submit_batch(hellman, challenges)
+            valid = sum(verifier.check_answer(y, answer)
+                        for y, answer in zip(challenges, answers, strict=True))
+            correct += valid
+            passed += valid >= threshold and elapsed * 1000 <= STAGE_2_BATCH_DEADLINE_MS
+        measurements.append(Stage2Measurement(
+            scheme.params.N, seed, chain_length, count, hellman.storage_bits(),
+            hellman.honest_storage_bits, trials, correct, passed, threshold,
+        ))
+    return measurements
 
 
 def draw_summary(results: dict[int, dict[int, list[Measurement]]], seeds: int, path: Path,
@@ -116,7 +103,7 @@ def draw_summary(results: dict[int, dict[int, list[Measurement]]], seeds: int, p
             bars = timing.bar(centers, rates, width=0.19, label=f"{count} challenges", color=color)
             timing.bar_label(bars, labels=["100%" if rate == 1 else f"{rate:.1%}" for rate in rates],
                              fontsize=6, padding=2 + 6 * (index % 2))
-        timing.set(title=f"N = {n:,} · Batch deadline {BATCH_DEADLINE_MS:g} ms",
+        timing.set(title=f"N = {n:,} · Proofs accepted within {STAGE_2_BATCH_DEADLINE_MS:g} ms",
                    ylabel="Pass rate (% of trials)", ylim=(0, 1.12),
                    xlabel="Hellman steps per chain", xticks=range(len(timing_labels)),
                    xticklabels=timing_labels)
@@ -130,7 +117,10 @@ def draw_summary(results: dict[int, dict[int, list[Measurement]]], seeds: int, p
         ax.grid(axis="y", alpha=0.2)
         ax.set_axisbelow(True)
     rule = "all answers" if stage == 2 else "at least half correct"
-    figure.suptitle(f"PoS {stage} Hellman ({seeds} seeds per N, {rule} required)")
+    details = f"{seeds} seeds per N, {rule} required"
+    if stage == 2:
+        details += f", {QUERY_BUDGET} queries per challenge"
+    figure.suptitle(f"PoS {stage} Hellman ({details})")
     figure.savefig(path, dpi=160)
     plt.close(figure)
 
@@ -140,32 +130,21 @@ def main() -> None:
     parser.add_argument("--seeds", type=challenges_arg, default=12, help="independent plots per domain size")
     parser.add_argument("--trials", type=challenges_arg, default=25, help="trials per plot and batch size")
     parser.add_argument("--chain-length", type=challenges_arg, nargs="+", default=CHAIN_LENGTHS,
-                        help="steps per chain to compare (default: 1 4 8 16)")
+                        help=f"steps per chain to compare (default: {' '.join(map(str, CHAIN_LENGTHS))})")
     parser.add_argument("--output-dir", type=Path, default=PLOTS_DIR.parent)
     args = parser.parse_args()
 
     import matplotlib
     matplotlib.use("Agg")
 
-    lengths = sorted(set(args.chain_length))
     results = {}
-    honest_rates = {}
     for bits in DOMAIN_BITS:
         n = 2**bits
-        by_length = {length: [] for length in lengths}
-        for seed in range(1, args.seeds + 1):
-            for row in measure_seed(bits, seed, lengths, args.trials):
-                by_length[row.chain_length].append(row)
-        results[n] = by_length
-        baseline = by_length[lengths[0]]
-        honest_rates[n] = {
-            count: sum(row.honest_proofs_passed for row in baseline if row.challenges == count)
-            / (args.seeds * args.trials)
-            for count in BATCH_SIZES
-        }
-        print(f"N = {n:,}, honest: {honest_rates[n][max(BATCH_SIZES)]:.1%} of "
-              f"{max(BATCH_SIZES)}-challenge proofs passed", flush=True)
-        for length, rows in by_length.items():
+        results[n] = {}
+        for length in sorted(set(args.chain_length)):
+            rows = [row for seed in range(1, args.seeds + 1)
+                    for row in measure_seed(bits, seed, length, args.trials)]
+            results[n][length] = rows
             plots = [row for row in rows if row.challenges == BATCH_SIZES[0]]
             ratios = [row.storage_ratio for row in plots]
             print(f"N = {n:,}, chain length {length}: "
@@ -189,7 +168,7 @@ def main() -> None:
         writer = csv.DictWriter(file, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    draw_summary(results, args.seeds, plot, honest_rates=honest_rates)
+    draw_summary(results, args.seeds, plot)
     print(f"Plot: {plot}\nCSV: {table}")
 
 

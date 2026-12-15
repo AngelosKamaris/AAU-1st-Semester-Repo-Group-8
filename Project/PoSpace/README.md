@@ -1,6 +1,6 @@
-# Proof of Space — Stages 1–3
+# Proof of Space — Stages 1–4
 
-A Python demo of three proof-of-space constructions based on truncated BLAKE2b.
+A Python demo of proof-of-space constructions based on truncated BLAKE2b.
 
 **Contents**
 1. [Group workflow](#1-group-workflow-mandatory-so-we-dont-mess-up-anything-)
@@ -11,6 +11,7 @@ A Python demo of three proof-of-space constructions based on truncated BLAKE2b.
 6. [Tests](#6-tests)
 7. [Timed multiple challenges](#7-timed-multiple-challenges)
 8. [Paired-input proofs](#8-paired-input-proofs)
+9. [Nested proofs](#9-nested-proofs)
 
 ---
 
@@ -159,11 +160,12 @@ Run the commands in the remaining sections from `Project/PoSpace`.
 | Stage | Example | Default proof check |
 | --- | --- | --- |
 | PoS 1 | `python main.py --stage 1 --n-bits 12 --trials 20` | One untimed challenge per trial |
-| PoS 2 | `python main.py --stage 2 --n-bits 12 --challenges 25 --trials 20` | All answers correct within one 5 ms batch window |
-| PoS 3 | `python main.py --stage 3 --n-bits 12 --challenges 100 --trials 20` | Report coverage. Set `--threshold` to score proof acceptance |
+| PoS 2 | `python main.py --stage 2 --n-bits 12 --challenges 25 --trials 20` | All answers correct within the calibrated batch deadline |
+| PoS 3 | `python main.py --stage 3 --n-bits 12 --challenges 100 --trials 20` | At least half the answers correct within the calibrated batch deadline |
+| PoS 4 | `python main.py --stage 4 --k 3 --n-bits 8 --trials 20` | At least half the answers correct within the calibrated batch deadline |
 
 `python main.py` runs the honest PoS 3 prover. Use `--seed` (or
-`--seed-f`) to set the plot seed, `--seed-g` to set the PoS 3 pair-hash
+`--seed-f`) to set the plot seed, `--seed-g` to set the PoS 3 and 4 pair-hash
 seed, and `--challenge-seed` to reproduce a challenge sequence. Without
 a challenge seed, the verifier uses OS-backed randomness.
 
@@ -181,50 +183,50 @@ plot construction.
 
 ## 5. Storage experiments
 
-This command generates every stage's plots.
+Generate the Stage 1 through Stage 4 figures from `Project/PoSpace`. The quick
+run uses fewer trials and keeps all three domain sizes (`2^12`, `2^14`, and
+`2^16`). Omit `--quick` for the default sample sizes.
 
 ```bash
-python -m experiments.run_all
+python -m experiments.run_all --quick --nested-time-limit-ms 5
 ```
 
-This runs the timed experiments sequentially and writes ten PNGs to
-`Project/Diagramms/PoSpace/plots/` and four supporting CSVs to the neighboring
-`csv/` directory. Git ignores both output folders. For a smaller check that
-keeps those outputs separate, use a temporary output directory.
+The PoS 2 and PoS 3 storage panels show the fraction of complete batches
+accepted. PoS 2 requires every answer to be correct. PoS 3 and PoS 4
+require at least half, rounded up. Changing the batch size updates the
+required count. For batches of 10, 25, 50, and 100 the cutoff is
+10, 25, 50, and 100 in PoS 2 and 5, 13, 25, and 50 in PoS 3 and 4.
+
+Compare the PoS 2 plots `pos2-hellman-full-coverage.png` and
+`pos2-time-storage.png` for the two provers' batch acceptance. Both use a
+5 ms batch deadline and a 128-hash online budget per challenge. The
+full-coverage Hellman sweep starts at two steps per chain. The default
+lengths are 2, 4, 8, and 16, and the quick run uses 2 and 4.
+
+The PoS 3 and PoS 4 Nested Hellman comparisons include the honest prover,
+single-table Hellman, and Nested Hellman with unrestricted and 50% storage
+budgets. They use `N = 2^12`, `2^14`, and `2^16`, with depths 3 and 4
+for PoS 4. Run this command to regenerate those figures and CSVs with
+three seeds and five trials per setting.
 
 ```bash
-python -m experiments.run_all --quick --output-dir /tmp/pospace-check
+python -m experiments.nested_hellman --stage 3 4 --n-bits 12 14 16 --k 3 4 --seeds 3 --trials 5 --time-limit-ms 5
 ```
 
-| Command | Plots |
-| --- | --- |
-| `python -m experiments.run_all` | All plots below, plus `pos1-storage.png` |
-| `python -m experiments.thresholds --stage 2` | `pos2-partial-storage.png`, `pos2-time-storage.png`, `pos2-hellman-fixed-storage.png` |
-| `python -m experiments.hellman_storage` | `pos2-hellman-full-coverage.png` |
-| `python -m experiments.thresholds --stage 3` | `pos3-partial-storage.png`, `pos3-time-storage.png`, `pos3-hellman-fixed-storage.png` |
-| `python -m experiments.paired_hellman` | `pos3-hellman-full-coverage.png` |
-| `python -m experiments.tradeoffs` | `pos1-pos2-pos3-tradeoffs.png` |
+All provers in the Nested Hellman comparison get the same batches of 10, 25, 50, and 100 distinct
+challenges drawn from the full output domain. A proof passes when at least
+half the answers verify and the batch arrives within the deadline. The
+calibrated deadline is 10 × τ × challenge count. The runner estimates τ from
+the median of successful honest single-challenge submissions across 101
+calibration samples and uses miss timings if none succeed. The commands
+above use the same fixed 5 ms allowance for both PoS 3 and PoS 4, so
+the comparison uses one timing rule as well as one correctness rule.
 
-The trade-off chart redraws the asymptotic guides from
-[Figure 1](https://eprint.iacr.org/2017/893.pdf#page=4) and puts them beside
-measured full-coverage Hellman and honest-prover points at N = 4,096.
-`S` is retained packed storage in bits, including the PoS 3 pair
-catalogue. `T` is mean online hash calls per challenge. Honest lookups
-with zero hash calls appear at exponent zero. PoS 1 and 2 share their
-measurements because the stages use the same hash inversion and
-the chart measures work per challenge.
-
-The PoS 1 storage experiments also print tables in the terminal.
-
-```bash
-python -m experiments.partial_storage --n-bits 12 --challenges 300
-python -m experiments.time_storage --n-bits 12 --challenges 300
-```
-
-The partial-storage prover answers from the entries it retains. On a
-miss, the time/storage prover searches for an answer. In PoS 1 and 2 it
-skips inputs already in its table. In PoS 3 it rebuilds candidate pairs.
-[Time/storage diagram](../Diagramms/TimeStorageAttack.svg)
+The `pos3-nested-hellman.png` and `pos4-nested-hellman-k*.png` figures
+show packed storage, valid answers, and accepted batches. The CSVs also record the share of reachable challenges covered by Nested
+Hellman, setup and online hash counts, batch timings, and the deadline.
+The figures and CSV go to the `plots/` and `csv/` directories under
+`Project/Diagramms/PoSpace/`. Use `--output-dir` to choose another location.
 
 ## 6. Tests
 
@@ -236,9 +238,12 @@ python -m unittest discover tests
 
 PoS 2 samples distinct reachable outputs uniformly, sends the challenges
 together, and times the prover's complete submission. Use `--verbose` to
-print every answer. Use `--threshold` to relax the default all-correct rule,
-`--time-limit-ms` to change the batch window, and `--online-query-budget`
-to cap the number of online hash evaluations per challenge.
+print every answer. PoS 2 requires every answer to verify, including when
+you change the batch size with `--challenges`.
+Stages 2–4 default to 10 × τ × challenge count using the honest calibration
+described above. Use `--time-limit-ms` to supply a total batch deadline or
+`--ms-per-challenge` to set the allowance directly per challenge. Use `--online-query-budget` to
+cap the number of online hash evaluations per challenge.
 
 ### Hellman chains
 
@@ -258,11 +263,6 @@ python main.py --stage 2 --prover hellman --n-bits 12 --challenges 50 \
   --chain-length 8 --trials 10 --challenge-seed 1
 ```
 
-The full-coverage experiment sweeps chain lengths 1, 4, 8, and 16. It
-measures packed storage and timed proof acceptance at N = 256, 4,096,
-and 65,536, with batches of 10, 25, 50, and 100 challenges. Use
-`--chain-length 2 4 8` to supply a different sweep.
-
 ## 8. Paired-input proofs
 
 PoS 3 groups inputs by `f(x)` and hashes ordered pairs from complementary
@@ -275,12 +275,8 @@ python main.py --stage 3 --n-bits 12 --challenges 100 --trials 10 --challenge-se
 python main.py --stage 3 --prover hellman --n-bits 12 --chain-length 8 --trials 10
 ```
 
-PoS 3 sends all challenges for a trial in one batch. Use
-`--threshold 5 --challenges 10` to require five valid answers. The demo
-is untimed by default. If you supply `--time-limit-ms`, it applies to the
-complete batch submission. In the PoS 3 plotting experiments, a batch
-passes if at least half of its answers are correct and the whole
-submission arrives within 0.05 ms.
+PoS 3 sends all challenges for a trial in one batch. For example,
+`--challenges 25` requires at least 13 valid answers within the deadline.
 
 ### Hellman on paired inputs
 
@@ -294,15 +290,42 @@ chain table. Full coverage means recovering every challenge that has a
 valid pair. A fixed budget must fit the catalogue before it can store any
 chains.
 
-### Reading the plots
+The figures measure finite batch acceptance under a wall-clock deadline.
+The paper's paired construction instead bounds the trade-off between advice
+bits and online oracle queries for a given inversion success probability.
+In this experiment the full-coverage Hellman prover can retain a catalogue
+that uses more packed storage than the honest plot.
+[Theorem 2](https://eprint.iacr.org/2017/893.pdf#page=14)
 
-The fixed-storage plots show proof acceptance and mean answer accuracy at
-25%, 50%, and 75% of honest packed storage. The timed plots use one
-0.05 ms deadline for the complete batch. Time/storage and Hellman have
-a 128-evaluation budget per challenge. Correct answers still count
-toward answer accuracy if a batch arrives late.
+## 9. Nested proofs
 
-The full-coverage Hellman plots show storage relative to the honest plot
-and the fraction of complete trials that pass the deadline and answer
-threshold. Both charts include the honest prover timed on the same
-random batches as the Hellman prover.
+Stage 4 uses a configurable nesting parameter `k` (default 3). At each
+level it joins child witnesses with complementary outputs and distinct
+anchors, then hashes the ordered anchors with a separate hash tag for that
+level. An anchor is the first input in a witness. Stage 4 with `k=2` uses
+the same plot as Stage 3, and `k=1` uses the base inversion plot.
+
+```bash
+python main.py --stage 4 --k 3 --n-bits 8 --challenge-seed 42
+python main.py --stage 4 --k 4 --n-bits 8 --prover partial --fraction 0.5
+python main.py --stage 4 --k 3 --n-bits 12 --prover nestedhellman --challenge-seed 42
+```
+
+Stage 4 supports the honest, partial-storage, time/storage, Hellman, and
+Nested Hellman provers. The single-table Hellman prover stores a witness
+catalogue and counts it against its storage budget. Nested Hellman stores
+a chain table at each level and reconstructs witnesses during the online
+search. It follows one witness per anchor at each level, so even an
+unrestricted plot can recover only a subset of the honest plot's
+reachable challenges. Use `--inner-chain-length` for the lower levels
+and `--chain-length` for the outermost level.
+
+The verifier samples uniformly over the output domain. At least half the
+answers in each batch must be valid, rounded up. Use `--time-limit-ms` to
+override the calibrated deadline. Each expanded witness has
+`2^(k-1)` input positions.
+
+The demo follows the nesting idea in
+[Section 1.1](https://eprint.iacr.org/2017/893.pdf#page=4), using the
+same seeded hashes and multiple possible partners as Stage 3. The paper
+outlines the general trade-off in its oracle model.

@@ -1,42 +1,57 @@
 """Set up a prover and run the local proof-of-space demo."""
 
 import time
+from decimal import Decimal
+from statistics import median
 from typing import Optional
 
 from pos.provers import HellmanProver, HonestProver, PartialStorageProver, Prover, TimeStorageProver
-from pos.provers.hellman import DEFAULT_CHAIN_LENGTH, PairedHellmanProver
-from pos.provers.nested_hellman import DEFAULT_INNER_CHAIN_LENGTH, PairedNestedHellmanProver
+from pos.provers.hellman import DEFAULT_CHAIN_LENGTH, NestedHellmanProver, PairedHellmanProver
+from pos.provers.nested_hellman import (
+    DEFAULT_INNER_CHAIN_LENGTH, PairedNestedHellmanProver, RecursiveNestedHellmanProver,
+)
 from pos.provers.time_storage import PairedTimeStorageProver
 from pos.schemes.base import Scheme
+from pos.schemes.nested import NestedScheme
 from pos.schemes.paired import PairedScheme
 from pos.verifier import Verifier
 
 PROVERS = ("honest", "partial", "timestorage", "hellman", "nestedhellman")
 STAGE_2_CHALLENGES = 100
-STAGE_2_BATCH_DEADLINE_MS = 5.0
+STAGE_2_BATCH_DEADLINE_MS = 5.0  # Fixed deadline used by the Stage 2 and 3 plot scripts.
+HONEST_DEADLINE_MULTIPLIER = 10
+
+
+def required_answers(stage: int, count: int) -> int:
+    """Return all challenges for Stages 1–2 and at least half for later stages."""
+    return count if stage <= 2 else (count + 1) // 2
+
+
+def batch_deadline_ms(count: int, rate_ms: float, *, multiplier: int = 1) -> float:
+    """Scale the time allowance with the number of challenges in a batch."""
+    return float(Decimal(str(rate_ms)) * count * multiplier)
 
 
 def build_prover(scheme: Scheme, name: str, fraction: Optional[float] = None, online_query_budget: Optional[int] = None, *, chain_length: int = DEFAULT_CHAIN_LENGTH, inner_chain_length: int = DEFAULT_INNER_CHAIN_LENGTH) -> Prover:
     if name == "honest":
         return HonestProver(scheme)
     if name == "hellman":
+        if isinstance(scheme, NestedScheme):
+            return NestedHellmanProver(scheme, fraction, online_query_budget, chain_length)
         prover_type = PairedHellmanProver if isinstance(scheme, PairedScheme) else HellmanProver
         return prover_type(scheme, fraction, online_query_budget, chain_length)
     if name == "nestedhellman":
-        if not isinstance(scheme, PairedScheme): raise ValueError("the nestedhellman prover needs the paired scheme (--stage 3)")
-        return PairedNestedHellmanProver(scheme, fraction, online_query_budget, chain_length, inner_chain_length)
-    #     return PairedNestedHellmanProver(
-    #     scheme,
-    #     online_query_budget=online_query_budget,
-    #     chain_length=chain_length,
-    #     inner_chain_length=inner_chain_length,
-    # )
+        if isinstance(scheme, NestedScheme):
+            return RecursiveNestedHellmanProver(scheme, fraction, online_query_budget, chain_length, inner_chain_length)
+        if isinstance(scheme, PairedScheme):
+            return PairedNestedHellmanProver(scheme, fraction, online_query_budget, chain_length, inner_chain_length)
+        raise ValueError("the nestedhellman prover requires Stage 3 or 4")
     if fraction is None:
         fraction = 0.5
     if name == "partial":
         return PartialStorageProver(scheme, fraction, rng_seed=scheme.params.seed)
     if name == "timestorage":
-        prover_type = PairedTimeStorageProver if isinstance(scheme, PairedScheme) else TimeStorageProver
+        prover_type = PairedTimeStorageProver if isinstance(scheme, (PairedScheme, NestedScheme)) else TimeStorageProver
         return prover_type(scheme, fraction, scheme.params.seed, online_query_budget)
     raise ValueError(f"unknown prover {name}")
 
@@ -52,16 +67,20 @@ def initialize(prover: Prover) -> None:
     print(f"  plot storage:      {(prover.plot.storage_bits() + 7) // 8:,} packed bytes")
     print(f"  storage:           {prover.storage_bits():,} bits")
     if isinstance(prover, HellmanProver):
+        if isinstance(prover, RecursiveNestedHellmanProver):
+            for level, table in enumerate(prover.tables, 1):
+                print(f"  level {level} chains:    {table.storage_bits():,} packed bits")
+        elif isinstance(prover, PairedNestedHellmanProver):
+            print(f"  inner chains:      {prover.inner_storage_bits:,} packed bits")
+            print(f"  outer chains:      {prover.outer_storage_bits:,} packed bits")
         if prover.catalogue_storage_bits:
-            print(f"  pair catalogue:    {prover.catalogue_storage_bits:,} packed bits")
+            label = "witness catalogue" if isinstance(prover.scheme, NestedScheme) else "pair catalogue"
+            print(f"  {label + ':':19}{prover.catalogue_storage_bits:,} packed bits")
         if prover.honest_storage_bits:
             ratio = prover.storage_bits() / prover.honest_storage_bits
             print(f"  honest plot:       {prover.honest_storage_bits:,} packed bits")
             print(f"  storage vs honest: {ratio:.1%}")
-        if isinstance(prover, PairedNestedHellmanProver):
-            print(f"  inner chains:      {prover.inner_storage_bits:,} bits ({prover.inner_chain_length} steps each) --> inverts f")
-            print(f"  outer chains:      {prover.outer_storage_bits:,} bits ({prover.chain_length} steps each) --> inverts g_f")
-    elif isinstance(prover.scheme, PairedScheme):
+    elif isinstance(prover.scheme, (PairedScheme, NestedScheme)):
         print(f"  plot coverage:     {len(prover.plot) / params.N:.1%}")
     elif isinstance(prover, HonestProver):
         print(f"  distinct outputs:  {len(prover.plot):,}")
@@ -75,6 +94,22 @@ def submit_batch(prover: Prover, challenges: tuple[int, ...]):
     start = time.perf_counter()
     answers = prover.answer_batch(challenges)
     return answers, time.perf_counter() - start
+
+
+def calibrate_honest_tau_ms(prover: Prover) -> float:
+    """Measure the median honest response time for a one-challenge submission."""
+    verifier = Verifier(prover.scheme, rng_seed=prover.scheme.params.seed)
+    samples = [(verifier.new_challenge(),) for _ in range(101)]
+    response_times = []
+    answer_times = []
+    for sample in samples:
+        answers, elapsed = submit_batch(prover, sample)
+        response_times.append(elapsed)
+        if answers[0] is not None:
+            answer_times.append(elapsed)
+    # A nested plot can be empty, in which case every submission is a miss.
+    tau = median(answer_times or response_times)
+    return 1000 * max(tau, time.get_clock_info("perf_counter").resolution)
 
 
 def run_trials(
@@ -95,7 +130,7 @@ def run_trials(
         on_time = True
         valid_count = 0
         if batch:
-            if isinstance(verifier.scheme, PairedScheme):
+            if isinstance(verifier.scheme, (PairedScheme, NestedScheme)):
                 challenges = tuple(verifier.new_challenge() for _ in range(count))
             else:
                 challenges = verifier.new_batch(count)
