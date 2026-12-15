@@ -6,13 +6,14 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from statistics import mean
 
-from experiments.hellman_storage import CHAIN_LENGTHS, Measurement, draw_summary, score_batches
-from experiments.thresholds import BATCH_SIZES, DOMAIN_BITS, PLOTS_DIR, required_answers, sample_batches
+from experiments.hellman_storage import CHAIN_LENGTHS, Measurement, draw_summary
+from experiments.thresholds import BATCH_SIZES, DOMAIN_BITS, PLOTS_DIR, sample_batches
 from pos import PoSParams, Verifier
 from pos.cli import challenges_arg
-from pos.provers import HonestProver
+from pos.provers import HonestProver, Prover
 from pos.provers.hellman import PairedHellmanProver
 from pos.schemes.paired import PairedScheme
+from pos.session import STAGE_2_BATCH_DEADLINE_MS, required_answers, submit_batch
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,19 @@ class PairedMeasurement(Measurement):
     answerable_challenges: int
     threshold: int
     honest_proofs_passed: int
+
+
+def score_batches(prover: Prover, verifier: Verifier, batches: list[list[int]],
+                  count: int, threshold: int) -> tuple[int, int]:
+    correct = passed = 0
+    for batch in batches:
+        challenges = tuple(batch[:count])
+        answers, elapsed = submit_batch(prover, challenges)
+        valid = sum(verifier.check_answer(y, answer)
+                    for y, answer in zip(challenges, answers, strict=True))
+        correct += valid
+        passed += valid >= threshold and elapsed * 1000 <= STAGE_2_BATCH_DEADLINE_MS
+    return correct, passed
 
 
 def measure_seed(bits: int, seed: int, lengths: list[int], trials: int):

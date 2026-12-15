@@ -16,7 +16,9 @@ from pos.cli import challenges_arg, fraction, n_bits_arg, positive_milliseconds,
 from pos.params import MAX_N_BITS
 from pos.provers import HonestProver, PartialStorageProver, TimeStorageProver
 from pos.schemes import SimpleScheme
-from pos.session import STAGE_2_CHALLENGES, run_trials
+from pos.session import (
+    HONEST_DEADLINE_MULTIPLIER, STAGE_2_CHALLENGES, batch_deadline_ms, calibrate_honest_tau_ms, run_trials,
+)
 
 
 class TestAnswerSanitizing(unittest.TestCase):
@@ -106,6 +108,9 @@ class TestParamsValidation(unittest.TestCase):
     def test_valid_params(self):
         self.assertEqual(PoSParams(n_bits=1, seed=0).N, 2)
         self.assertEqual(PoSParams(n_bits=MAX_N_BITS, seed=2 ** 128 - 1).n_bits, MAX_N_BITS)
+        params = PoSParams(n_bits=32)
+        self.assertEqual(params.N, 1 << 32)
+        self.assertIn(SimpleScheme(params).new_function()(params.N - 1), range(params.N))
 
     def test_bad_n_bits(self):
         for bad in (0, -1, MAX_N_BITS + 1, 40, True, 2.5, "8", None):
@@ -159,6 +164,7 @@ class TestCommandLineValidation(unittest.TestCase):
             ["--challenges", "0"],
             ["--n-bits", "40"],
             ["--stage", "1", "--challenges", "2"],
+            ["--stage", "1", "--prover", "hellman"],
             ["--fraction", "2"],
             ["--time-limit-ms", "0"],
             ["--stage", "1", "--threshold", "1"],
@@ -201,8 +207,20 @@ class TestCommandLineValidation(unittest.TestCase):
         self.assertIn("Challenges attempted: 3/3", run.stdout)
         self.assertEqual(run.stdout.count(" y = "), 1)
         override = subprocess.run([*run.args, "--threshold", "2"], capture_output=True, text=True)
-        self.assertEqual(override.returncode, 0, override.stderr)
-        self.assertIn("Proof accepted", override.stdout)
+        self.assertEqual(override.returncode, 2, override.stderr)
+        self.assertIn("Stage 2 requires 3/3 correct answers", override.stderr)
+
+    def test_calibration_uses_median_successful_single_challenge_submission(self):
+        prover = HonestProver(SimpleScheme(PoSParams(n_bits=4)))
+        prover.setup()
+        samples = [((None,), .000001)] * 60 + [((0,), .000003)] * 40 + [((0,), .1)]
+        with patch("pos.session.submit_batch", side_effect=samples) as submit:
+            tau_ms = calibrate_honest_tau_ms(prover)
+        self.assertEqual(submit.call_count, len(samples))
+        self.assertTrue(all(len(call.args[1]) == 1 for call in submit.call_args_list))
+        self.assertAlmostEqual(tau_ms, .003)
+        self.assertAlmostEqual(batch_deadline_ms(20, tau_ms), .06)
+        self.assertAlmostEqual(batch_deadline_ms(20, tau_ms, multiplier=HONEST_DEADLINE_MULTIPLIER), .6)
 
     def test_batch_is_published_before_submission_and_uses_one_deadline(self):
         scheme = SimpleScheme(PoSParams(n_bits=4))
