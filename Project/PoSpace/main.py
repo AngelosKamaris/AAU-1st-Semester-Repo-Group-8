@@ -27,29 +27,23 @@ def main() -> None:
     parser.add_argument("--seed", "--seed-f", type=seed_arg, default=1, help="public plot seed")
     parser.add_argument("--seed-g", type=seed_arg, default=2, help="public seed for Stage 3 and 4 pair hashing")
     parser.add_argument("--challenge-seed", type=seed_arg, help="optional seed for repeatable challenge sampling")
-    parser.add_argument("--challenges", type=challenges_arg,
-                        help=f"challenges per trial (Stage 2 default: {STAGE_2_CHALLENGES})")
-    parser.add_argument("--threshold", "--acceptance-threshold", type=challenges_arg,
-                        help="confirm the derived cutoff (all in Stage 2, at least half in Stages 3–4)")
+    parser.add_argument("--challenges", type=challenges_arg, help=f"challenges per trial (Stage 2 default: {STAGE_2_CHALLENGES})")
+    parser.add_argument("--threshold", "--acceptance-threshold", type=challenges_arg, help="confirm the derived cutoff (all in Stage 2, at least half in Stages 3–4)")
     parser.add_argument("--trials", type=challenges_arg, default=1, help="number of independent trials")
     deadlines = parser.add_mutually_exclusive_group()
     deadlines.add_argument("--time-limit-ms", type=positive_milliseconds,
                            help=f"override the calibrated batch deadline ({HONEST_DEADLINE_MULTIPLIER} times "
                                 "the honest response time per challenge)")
-    deadlines.add_argument("--ms-per-challenge", type=positive_milliseconds,
-                           help="derive the batch deadline from this allowance per challenge")
-    parser.add_argument("--online-query-budget", type=int_in_range(0),
-                        help="maximum online function evaluations per challenge")
-    parser.add_argument("--chain-length", type=challenges_arg, default=DEFAULT_CHAIN_LENGTH,
-                        help=f"Hellman evaluations per chain (default: {DEFAULT_CHAIN_LENGTH})")
+    deadlines.add_argument("--ms-per-challenge", type=positive_milliseconds, help="derive the batch deadline from this allowance per challenge")
+    parser.add_argument("--online-query-budget", type=int_in_range(0), help="maximum online function evaluations per challenge")
+    parser.add_argument("--chain-length", type=challenges_arg, default=DEFAULT_CHAIN_LENGTH, help=f"Hellman evaluations per chain (default: {DEFAULT_CHAIN_LENGTH})")
     parser.add_argument("--inner-chain-length", type=challenges_arg, default=DEFAULT_INNER_CHAIN_LENGTH,
                         help=f"Nested Hellman steps per inner chain (default: {DEFAULT_INNER_CHAIN_LENGTH})")
     parser.add_argument("--prover", choices=PROVERS, default="honest", help="which prover to run")
     parser.add_argument("--fraction", type=fraction,
                         help="storage budget from 0 to 1 (default: 0.5 for partial and time/storage, "
                              "automatic full coverage for Hellman, unrestricted for Nested Hellman)")
-    parser.add_argument("--verbose", action="store_true",
-                        help="print every challenge in Stage 2 (default: only invalid answers)")
+    parser.add_argument("--verbose", action="store_true", help="print every challenge in Stage 2 (default: only invalid answers)")
     args = parser.parse_args()
 
     stage = args.stage
@@ -71,9 +65,9 @@ def main() -> None:
     if args.k is not None and stage != 4:
         parser.error("--k is only available in Stage 4")
     params = PoSParams(n_bits=args.n_bits, seed=args.seed, seed_g=args.seed_g)
-    if stage == 4:
-        scheme = NestedScheme(params, k=args.k or 3)
-    elif stage == 3:
+    if stage == 4 or stage ==3:
+    #     scheme = NestedScheme(params, k=args.k or 3)
+    # elif stage == 3:
         scheme = PairedScheme(params)
     else:
         scheme = SimpleScheme(params)

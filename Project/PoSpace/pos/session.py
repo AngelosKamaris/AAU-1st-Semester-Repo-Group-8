@@ -7,9 +7,7 @@ from typing import Optional
 
 from pos.provers import HellmanProver, HonestProver, PartialStorageProver, Prover, TimeStorageProver
 from pos.provers.hellman import DEFAULT_CHAIN_LENGTH, NestedHellmanProver, PairedHellmanProver
-from pos.provers.nested_hellman import (
-    DEFAULT_INNER_CHAIN_LENGTH, PairedNestedHellmanProver, RecursiveNestedHellmanProver,
-)
+from pos.provers.nested_hellman import DEFAULT_INNER_CHAIN_LENGTH, PairedNestedHellmanProver
 from pos.provers.time_storage import PairedTimeStorageProver
 from pos.schemes.base import Scheme
 from pos.schemes.nested import NestedScheme
@@ -44,8 +42,10 @@ def build_prover(scheme: Scheme, name: str, fraction: Optional[float] = None, on
         if isinstance(scheme, NestedScheme):
             return RecursiveNestedHellmanProver(scheme, fraction, online_query_budget, chain_length, inner_chain_length)
         if isinstance(scheme, PairedScheme):
-            return PairedNestedHellmanProver(scheme, fraction, online_query_budget, chain_length, inner_chain_length)
+            return PairedNestedHellmanProver(scheme, online_query_budget, chain_length, inner_chain_length)
         raise ValueError("the nestedhellman prover requires Stage 3 or 4")
+    # if name == "multinestedhellman":
+    #     return PairedNestedTablesProver(scheme, online_query_budget, chain_length, inner_chain_length)
     if fraction is None:
         fraction = 0.5
     if name == "partial":
@@ -67,12 +67,12 @@ def initialize(prover: Prover) -> None:
     print(f"  plot storage:      {(prover.plot.storage_bits() + 7) // 8:,} packed bytes")
     print(f"  storage:           {prover.storage_bits():,} bits")
     if isinstance(prover, HellmanProver):
-        if isinstance(prover, RecursiveNestedHellmanProver):
-            for level, table in enumerate(prover.tables, 1):
-                print(f"  level {level} chains:    {table.storage_bits():,} packed bits")
-        elif isinstance(prover, PairedNestedHellmanProver):
+        if isinstance(prover, PairedNestedHellmanProver):
             print(f"  inner chains:      {prover.inner_storage_bits:,} packed bits")
             print(f"  outer chains:      {prover.outer_storage_bits:,} packed bits")
+        # elif isinstance(prover, RecursiveNestedHellmanProver):
+        #     for level, table in enumerate(prover.tables, 1):
+        #         print(f"  level {level} chains:    {table.storage_bits():,} packed bits")
         if prover.catalogue_storage_bits:
             label = "witness catalogue" if isinstance(prover.scheme, NestedScheme) else "pair catalogue"
             print(f"  {label + ':':19}{prover.catalogue_storage_bits:,} packed bits")
