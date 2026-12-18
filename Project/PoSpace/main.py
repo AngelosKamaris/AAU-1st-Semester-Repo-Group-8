@@ -65,9 +65,9 @@ def main() -> None:
     if args.k is not None and stage != 4:
         parser.error("--k is only available in Stage 4")
     params = PoSParams(n_bits=args.n_bits, seed=args.seed, seed_g=args.seed_g)
-    if stage == 4 or stage ==3:
-    #     scheme = NestedScheme(params, k=args.k or 3)
-    # elif stage == 3:
+    if stage == 4:
+        scheme = NestedScheme(params, k=args.k or 3)
+    elif stage == 3:
         scheme = PairedScheme(params)
     else:
         scheme = SimpleScheme(params)

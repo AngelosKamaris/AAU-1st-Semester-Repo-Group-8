@@ -2,32 +2,10 @@
 
 Sweeps (each repeated over independent seeds; the seed changes the function AND the challenges):
   simple       plain Hellman on the simple scheme, chain length 1..64          (baseline for the frontier)
-  single       PairedNestedHellmanProver, storage fraction 10% .. 100%
+  single       PairedNestedHellmanProver, inner L = outer L, single table
   multi_L      PairedNestedTablesProver, inner L = outer L
   multi_inner  PairedNestedTablesProver, outer L = 8, inner L varies
 
-Figures (one panel per domain size N):
-  1 success vs storage      2 time vs storage (with the 2N recompute cost)     3 success vs query budget
-  4 (S, T) frontier in log_N coordinates, plain vs nested    5 storage split inner/outer
-  6 paper's bounds with the measured fronts + hidden constants    7 theory check: set sizes vs 1 - 1/e predictions
-
-Definitions
-  Ceiling      With ONE partner per x, the outer function F only reaches about 74% of the answerable challenges
-               (1 - exp(-(1-1/e))) / (1-1/e), whatever the storage. The ceiling of an instance is measured once:
-               answerable/N * coverage of the full-coverage single-table prover (simple scheme: |image|/N).
-               "Success" = (valid answers / challenges) / ceiling, clipped to 1. Multi-table provers are divided
-               by the SAME single-table ceiling, so they are compared on one scale (their own reachable set can differ).
-  Budget       one unbounded run records the oracle calls of each winning challenge, so the success at any query
-               budget B is exact: a search that needs c calls succeeds iff c <= B.
-  T_target     least budget at which a prover answers TARGET (30%) of its ceiling. All configurations can reach
-               this, unlike 90%, which classical multi-table Hellman never does.
-  S            storage in words of n bits (or bits with --bounds-bits), T oracle calls per challenge.
-
-Bounds (constants copied from your earlier script; check them against the paper before quoting):
-  simple:  S T >= eps N   [DTT10 lower bound]      attack S^2 T ~ N^2 (Hellman)
-  nested:  S^2 T >= eps^2 N^2 (Theorem 2, proven only for T <= (N/4e)^(2/3))      attack S^4 T ~ N^4
-A lower bound is respected when its hidden constant does not decay with N; an attack when it does not grow.
-At small N constants dominate: expect trends, not exact slopes.
 
 Run from the PoSpace folder:
     python -m experiments.nested_hellman_tradeoff --quick
@@ -35,7 +13,7 @@ Run from the PoSpace folder:
     python -m experiments.nested_hellman_tradeoff --replot
 """
 
-import csv, math, time, argparse
+import csv, math, time, argparse, math
 from pathlib import Path
 from statistics import mean, pstdev
 from typing import Callable, get_type_hints
@@ -63,14 +41,14 @@ BOUNDS_IN_BITS = False
 
 GROUPS = {   # group -> (legend text, colour, marker)
     "simple": ("Plain Hellman, simple scheme", "tab:gray", "D"),
-    "nested_single": ("Nested, single table", "tab:blue", "o"),
+    "nested_single": ("Nested, single-table, inner L = outer L", "tab:blue", "o"),
     "multi_L": ("Nested, multi-table, inner L = outer L", "tab:orange", "s"),
     "multi_inner": (f"Nested, multi-table, outer L = {OUTER}, inner L varies", "tab:green", "^"),
 }
 NESTED = ("nested_single", "multi_L", "multi_inner")
 FAMILIES = {   # frontier families: name -> (groups, colour)
     "plain Hellman (simple)": (("simple",), "tab:gray"),
-    "nested single-table": (("single",), "tab:blue"),
+    "nested single-table": (("nested_single",), "tab:blue"),
     "nested multi-table": (("multi_L", "multi_inner"), "tab:orange"),
 }
 BUDGET_PICKS = (("single", "100%", "tab:blue"), ("multi_L", "L=4", "tab:orange"),
@@ -241,7 +219,7 @@ def grid(results, title: str, path: Path, draw: Callable, per_panel=(6.2, 5.2)) 
     figure, axes = plt.subplots(1, len(results), figsize=(per_panel[0] * len(results), per_panel[1]), squeeze=False, layout="constrained")
     for ax, (n, rows) in zip(axes[0], results.items()):
         draw(ax, rows)
-        ax.set_title(f"N = {n:,}")
+        ax.set_title(f"N = 2^{math.log2(n):.0f} = {n:,}")
         ax.grid(alpha=0.3)
     figure.suptitle(title, fontweight="bold", fontsize=13)
     figure.savefig(path, dpi=160)
@@ -319,19 +297,40 @@ def draw_sweeps(results, seeds, challenges, plots: Path) -> None:
         ax.plot([0, 1], [0, 1], "k--", lw=1, label="Honest: answers exactly what it stores")
         ax.set(xlim=(0, 1.05), ylim=(0, 1.05), xlabel="Storage (fraction of honest plot)", ylabel="Success / ceiling")
         ax.legend(fontsize=7, loc="lower right")
-    grid(results, f"Success vs storage; {note}", plots / "nested_success_vs_storage_new4.png", success)
+    grid(results, f"Success vs storage; {note}", plots / "nested_success_vs_storage_new7.png", success)
+
+    def make_constant_ax(entry_words):
+        def constant_ax(ax, rows):
+            ceiling = 0.47
+            hw = honest_words(rows, NESTED)
+            n = rows[0].domain_size
+            s = lambda r: r.storage_ratio * hw / entry_words   # S in the chosen unit
+            curves(ax, rows, lambda r: r.storage_ratio,
+                lambda r: s(r) ** 4 * (r.avg_calls / (r.success * ceiling)) / n ** 4
+                if r.success else float("nan"))
+            ax.axhline(1, color="k", ls=":", lw=1, label="constant = 1")
+            unit = "n-bit words" if entry_words == 1 else "honest entries"
+            ax.set(yscale="log", xlabel="Storage (fraction of honest plot)",
+                ylabel=rf"$S^4T/N^4$ (S in {unit})")
+            ax.legend(fontsize=7)
+        return constant_ax
+
+    grid(results, f"Hidden constant (words); {note}", plots / "nested_constant_words_new7.png", make_constant_ax(1))
+    grid(results, f"Hidden constant; {note}", plots / "nested_constant_entries_new7.png", make_constant_ax(3))
 
     def time_ax(ax, rows):
-        curves(ax, rows, lambda r: r.storage_ratio, lambda r: r.avg_calls)
+        ceiling = 0.47
+        curves(ax, rows, lambda r: r.storage_ratio, lambda r: r.avg_calls / (r.success * ceiling) if r.success else float("nan")) #lambda r: r.avg_calls)
         n = rows[0].domain_size
         ax.axhline(2 * n, color="k", linestyle=":", lw=1, label="recompute from scratch (2N)")
         # Lower bound S^2 T = N^2: with S = ratio * honest storage (words), T = N^2 / S^2
         hw = honest_words(rows, NESTED)
         rho = np.linspace(0.01, 1.05, 400)
-        ax.plot(rho, n ** 2 / (rho * hw) ** 2, color="black", linestyle="--", lw=1.3, scalex=False, scaley=False, label=r"lower bound $S^2T=N^2$")
-        ax.set(yscale="log", xlabel="Storage (fraction of honest plot)", ylabel="Avg oracle calls per challenge (log)")
+        ax.plot(rho, n ** 2 / (rho * hw) ** 2, color="grey", linestyle="--", lw=1.3, scalex=False, scaley=False, label=r"lower bound $S^2T=N^2$")
+        ax.plot(rho, n ** 4 / (rho * hw) ** 4, color="black", linestyle="--", lw=1.3, scalex=False, scaley=False, label=r"nested attack trade-off $S^4T=N^4$")
+        ax.set(yscale="log", xlabel="Storage (fraction of honest plot)", ylabel="Avg oracle calls per successfull answer (log)")
         ax.legend(fontsize=7)
-    grid(results, f"Time vs storage; {note}", plots / "nested_time_vs_storage_new4.png", time_ax)
+    grid(results, f"Time vs storage; {note}", plots / "nested_time_vs_storage_new7.png", time_ax)
 
     def budget(ax, rows):
         finite = [b for b in BUDGETS if b is not None]
@@ -344,7 +343,7 @@ def draw_sweeps(results, seeds, challenges, plots: Path) -> None:
         ax.set(xscale="log", xlabel="Query budget per challenge", ylabel="Success / ceiling", ylim=(-0.03, 1.05))
         ax.set_xticks(x); ax.set_xticklabels([str(b) for b in finite] + ["inf"])
         ax.legend(fontsize=7, loc="upper left")
-    grid(results, f"Success vs query budget; {note}", plots / "nested_budget_new4.png", budget)
+    grid(results, f"Success vs query budget; {note}", plots / "nested_budget_new7.png", budget)
 
     def breakdown(ax, rows):
         labs = labels_of(rows, "multi_inner")
@@ -358,7 +357,7 @@ def draw_sweeps(results, seeds, challenges, plots: Path) -> None:
         twin.set(ylim=(0, 1.05), ylabel="Success / ceiling")
         h1, l1 = ax.get_legend_handles_labels(); h2, l2 = twin.get_legend_handles_labels()
         ax.legend(h1 + h2, l1 + l2, fontsize=7, loc="upper right")
-    grid(results, f"Storage breakdown; {note}", plots / "nested_inner_breakdown_new4.png", breakdown)
+    grid(results, f"Storage breakdown; {note}", plots / "nested_inner_breakdown_new7.png", breakdown)
 
 
 def reference_lines(ax) -> None:
@@ -384,7 +383,7 @@ def draw_frontier(results, seeds, challenges, path: Path) -> None:
         hw = honest_words(results[n_max], groups)
         if not math.isnan(hw) and groups != ("simple",):
             axes[0].axvline(math.log(hw) / math.log(n_max), color=color, linestyle=":", lw=1.2, label=f"honest storage ({name})")
-    reference_lines(axes[0]); axes[0].set_title(f"All configurations, N = {n_max:,}"); axes[0].legend(fontsize=7)
+    reference_lines(axes[0]); axes[0].set_title(f"All configurations, N = 2^{int(math.log2(n_max))} = {n_max:,}"); axes[0].legend(fontsize=7)
     for name, (groups, color) in FAMILIES.items():
         for (n, rows), marker in zip(results.items(), ("o", "s", "^", "D", "v")):
             front = log_coords(front_of(rows, groups), n)
@@ -578,7 +577,7 @@ def main() -> None:
     plots, csv_dir = args.output_dir / "plots", args.output_dir / "csv"
     plots.mkdir(parents=True, exist_ok=True)
     csv_dir.mkdir(parents=True, exist_ok=True)
-    table, theory_table = csv_dir / "nested_hellman_tradeoff_new4.csv", csv_dir / "nested_hellman_tradeoff_theory_new4.csv"
+    table, theory_table = csv_dir / "nested_hellman_tradeoff_new7.csv", csv_dir / "nested_hellman_tradeoff_theory_new7.csv"
 
     if args.replot:
         results, theory = load_rows(table, Measurement), load_rows(theory_table, Theory)
@@ -603,10 +602,10 @@ def main() -> None:
         write_rows(theory_table, theory)
 
     draw_sweeps(results, seeds, challenges, plots)
-    draw_frontier(results, seeds, challenges, plots / "nested_frontier_new4.png")
-    draw_bounds(results, seeds, challenges, plots / "nested_bounds_new4.png")
-    if theory: draw_theory(theory, seeds, challenges, plots / "nested_theory_new4.png")
-    print(f"\nPlots: {plots}/nested_*_new4.png\nCSV: {table}")
+    draw_frontier(results, seeds, challenges, plots / "nested_frontier_new7.png")
+    draw_bounds(results, seeds, challenges, plots / "nested_bounds_new7.png")
+    if theory: draw_theory(theory, seeds, challenges, plots / "nested_theory_new7.png")
+    print(f"\nPlots: {plots}/nested_*_new7.png\nCSV: {table}")
 
 
 if __name__ == "__main__":
