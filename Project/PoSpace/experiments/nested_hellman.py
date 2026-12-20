@@ -60,20 +60,18 @@ class Config:
     group: str
     label: str
     param: float
-    scheme: str            # "simple" or "paired"
+    scheme: str 
     factory: Callable
 
 
 def configs() -> list[Config]:
     cfgs = [Config("simple", f"L={L}", L, "simple", lambda s, L=L: HellmanProver(s, fraction=None, online_query_budget=None, chain_length=L))
             for L in (1, 2, 4, 8, 16, 32, 64)]
-    # cfgs += [Config("single", f"{f:.0%}", f, "paired", lambda s, f=f: PairedNestedHellmanProver(s, chain_length=OUTER, inner_chain_length=INNER))
-    #          for f in (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0)]
-    cfgs += [Config("nested_single",f"L={L}", L, "paired", lambda s, L=L: PairedNestedHellmanProver(s, chain_length=L, inner_chain_length=L, tables=1, inner_tables=1))
+    cfgs += [Config("nested_single",f"L={L}", L, "paired", lambda s, L=L: PairedNestedHellmanProver(s, online_query_budget=None, chain_length=L, inner_chain_length=L, tables=1, inner_tables=1))
             for L in (2, 4, 8, 12, 16)]
-    cfgs += [Config("multi_L", f"L={L}", L, "paired", lambda s, L=L: PairedNestedHellmanProver(s, chain_length=L, inner_chain_length=L))
+    cfgs += [Config("multi_L", f"L={L}", L, "paired", lambda s, L=L: PairedNestedHellmanProver(s, online_query_budget=None, chain_length=L, inner_chain_length=L))
              for L in (2, 3, 4, 6, 8, 10, 12)]
-    cfgs += [Config("multi_inner", f"Lin={L}", L, "paired", lambda s, L=L: PairedNestedHellmanProver(s, chain_length=OUTER, inner_chain_length=L))
+    cfgs += [Config("multi_inner", f"Lin={L}", L, "paired", lambda s, L=L: PairedNestedHellmanProver(s, online_query_budget=None, chain_length=OUTER, inner_chain_length=L))
              for L in (3, 4, 6, 8, 10, 12, 16)]
     return cfgs
 
@@ -96,7 +94,7 @@ class Measurement:
     max_calls: int
     avg_ms: float
     setup_s: float
-    win_calls: str            # oracle calls of every winning challenge, ';'-separated (gives exact budget curves)
+    win_calls: str            # oracle calls of every winning challenge
 
     @property
     def n_bits(self) -> int:
@@ -115,7 +113,7 @@ class Measurement:
         return [int(v) for v in self.win_calls.split(";")] if self.win_calls else []
 
     def success_at(self, budget=None) -> float:
-        """Share of the ceiling answered when every search may use at most `budget` oracle calls."""
+        """Share of the ceiling answered when every search may use at most 'budget' oracle calls."""
         denom = self.ceiling * self.challenges
         cap = math.inf if budget is None else budget
         return sum(c <= cap for c in self.wins) / denom if denom else 0.0
@@ -125,7 +123,7 @@ class Measurement:
         return self.success_at(None)
 
     def t_target(self, share: float = TARGET) -> float:
-        """Least budget at which `share` of the ceiling is reached (nan = never)."""
+        """Least budget at which 'share' of the ceiling is reached (nan = never)."""
         # k = math.ceil(share * self.ceiling * self.challenges)
         k = math.ceil(ABS_TARGET * self.challenges)
         wins = sorted(self.wins)
@@ -152,7 +150,7 @@ def ceiling_of(kind: str, scheme, seed: int) -> float:
         return len({evaluate(x) for x in range(N)}) / N
     ref = PairedNestedHellmanProver(scheme, online_query_budget=None, chain_length=OUTER, inner_chain_length=INNER)
     ref.setup()
-    return ref.reach_count / N
+    return ref.answerable_count  / N
 
 
 def measure(cfg: Config, scheme, seed: int, ceiling: float, challenges: int) -> Measurement:
@@ -297,30 +295,27 @@ def draw_sweeps(results, seeds, challenges, plots: Path) -> None:
         ax.plot([0, 1], [0, 1], "k--", lw=1, label="Honest: answers exactly what it stores")
         ax.set(xlim=(0, 1.05), ylim=(0, 1.05), xlabel="Storage (fraction of honest plot)", ylabel="Success / ceiling")
         ax.legend(fontsize=7, loc="lower right")
-    grid(results, f"Success vs storage; {note}", plots / "nested_success_vs_storage_new7.png", success)
+    grid(results, f"Success vs storage; {note}", plots / "nested_success_vs_storage.png", success)
 
     def make_constant_ax(entry_words):
         def constant_ax(ax, rows):
-            ceiling = 0.47
             hw = honest_words(rows, NESTED)
             n = rows[0].domain_size
             s = lambda r: r.storage_ratio * hw / entry_words   # S in the chosen unit
             curves(ax, rows, lambda r: r.storage_ratio,
-                lambda r: s(r) ** 4 * (r.avg_calls / (r.success * ceiling)) / n ** 4
-                if r.success else float("nan"))
+                   lambda r: s(r) ** 4 * (r.avg_calls / (r.success * r.ceiling)) / n ** 4
+                   if r.success else float("nan"))
             ax.axhline(1, color="k", ls=":", lw=1, label="constant = 1")
             unit = "n-bit words" if entry_words == 1 else "honest entries"
-            ax.set(yscale="log", xlabel="Storage (fraction of honest plot)",
-                ylabel=rf"$S^4T/N^4$ (S in {unit})")
+            ax.set(yscale="log", xlabel="Storage (fraction of honest plot)", ylabel=rf"$S^4T/N^4$ (S in {unit})")
             ax.legend(fontsize=7)
         return constant_ax
 
-    grid(results, f"Hidden constant (words); {note}", plots / "nested_constant_words_new7.png", make_constant_ax(1))
-    grid(results, f"Hidden constant; {note}", plots / "nested_constant_entries_new7.png", make_constant_ax(3))
+    grid(results, f"Hidden constant (words); {note}", plots / "nested_constant_words.png", make_constant_ax(1))
+    grid(results, f"Hidden constant; {note}", plots / "nested_constant_entries.png", make_constant_ax(3))
 
     def time_ax(ax, rows):
-        ceiling = 0.47
-        curves(ax, rows, lambda r: r.storage_ratio, lambda r: r.avg_calls / (r.success * ceiling) if r.success else float("nan")) #lambda r: r.avg_calls)
+        curves(ax, rows, lambda r: r.storage_ratio, lambda r: r.avg_calls / (r.success * r.ceiling) if r.success else float("nan")) #lambda r: r.avg_calls)
         n = rows[0].domain_size
         ax.axhline(2 * n, color="k", linestyle=":", lw=1, label="recompute from scratch (2N)")
         # Lower bound S^2 T = N^2: with S = ratio * honest storage (words), T = N^2 / S^2
@@ -330,7 +325,13 @@ def draw_sweeps(results, seeds, challenges, plots: Path) -> None:
         ax.plot(rho, n ** 4 / (rho * hw) ** 4, color="black", linestyle="--", lw=1.3, scalex=False, scaley=False, label=r"nested attack trade-off $S^4T=N^4$")
         ax.set(yscale="log", xlabel="Storage (fraction of honest plot)", ylabel="Avg oracle calls per successfull answer (log)")
         ax.legend(fontsize=7)
-    grid(results, f"Time vs storage; {note}", plots / "nested_time_vs_storage_new7.png", time_ax)
+    grid(results, f"Time vs storage; {note}", plots / "nested_time_vs_storage.png", time_ax)
+
+    def time_ms_ax(ax, rows):
+        curves(ax, rows, lambda r: r.storage_ratio, lambda r: r.avg_ms / (r.success * r.ceiling) if r.success else float("nan"))
+        ax.set(yscale="log", xlabel="Storage (fraction of honest plot)", ylabel="Avg time per successful answer (ms, log)")
+        ax.legend(fontsize=7)
+    grid(results, f"Wall-clock time vs storage; {note}", plots / "nested_time_ms_vs_storage.png", time_ms_ax)
 
     def budget(ax, rows):
         finite = [b for b in BUDGETS if b is not None]
@@ -343,7 +344,7 @@ def draw_sweeps(results, seeds, challenges, plots: Path) -> None:
         ax.set(xscale="log", xlabel="Query budget per challenge", ylabel="Success / ceiling", ylim=(-0.03, 1.05))
         ax.set_xticks(x); ax.set_xticklabels([str(b) for b in finite] + ["inf"])
         ax.legend(fontsize=7, loc="upper left")
-    grid(results, f"Success vs query budget; {note}", plots / "nested_budget_new7.png", budget)
+    grid(results, f"Success vs query budget; {note}", plots / "nested_budget.png", budget)
 
     def breakdown(ax, rows):
         labs = labels_of(rows, "multi_inner")
@@ -357,7 +358,7 @@ def draw_sweeps(results, seeds, challenges, plots: Path) -> None:
         twin.set(ylim=(0, 1.05), ylabel="Success / ceiling")
         h1, l1 = ax.get_legend_handles_labels(); h2, l2 = twin.get_legend_handles_labels()
         ax.legend(h1 + h2, l1 + l2, fontsize=7, loc="upper right")
-    grid(results, f"Storage breakdown; {note}", plots / "nested_inner_breakdown_new7.png", breakdown)
+    grid(results, f"Storage breakdown; {note}", plots / "nested_inner_breakdown.png", breakdown)
 
 
 def reference_lines(ax) -> None:
@@ -577,7 +578,7 @@ def main() -> None:
     plots, csv_dir = args.output_dir / "plots", args.output_dir / "csv"
     plots.mkdir(parents=True, exist_ok=True)
     csv_dir.mkdir(parents=True, exist_ok=True)
-    table, theory_table = csv_dir / "nested_hellman_tradeoff_new7.csv", csv_dir / "nested_hellman_tradeoff_theory_new7.csv"
+    table, theory_table = csv_dir / "nested_hellman_tradeoff.csv", csv_dir / "nested_hellman_tradeoff_theory.csv"
 
     if args.replot:
         results, theory = load_rows(table, Measurement), load_rows(theory_table, Theory)
@@ -602,10 +603,10 @@ def main() -> None:
         write_rows(theory_table, theory)
 
     draw_sweeps(results, seeds, challenges, plots)
-    draw_frontier(results, seeds, challenges, plots / "nested_frontier_new7.png")
-    draw_bounds(results, seeds, challenges, plots / "nested_bounds_new7.png")
-    if theory: draw_theory(theory, seeds, challenges, plots / "nested_theory_new7.png")
-    print(f"\nPlots: {plots}/nested_*_new7.png\nCSV: {table}")
+    draw_frontier(results, seeds, challenges, plots / "nested_frontier.png")
+    draw_bounds(results, seeds, challenges, plots / "nested_bounds.png")
+    if theory: draw_theory(theory, seeds, challenges, plots / "nested_theory.png")
+    print(f"\nPlots: {plots}/nested_*.png\nCSV: {table}")
 
 
 if __name__ == "__main__":
