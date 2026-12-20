@@ -121,7 +121,7 @@ def draw_summary(results: dict[int, list[Measurement]], seeds: int, challenges: 
             ax.grid(alpha=0.3)
         calls.legend()
 
-    figure.suptitle(f"Time/storage attack: mean over {seeds} plot seeds (band = min-max), {challenges} challenges per prover", fontweight='bold', fontsize=14)
+    figure.suptitle(f"Time-storage attack: mean over {seeds} plot seeds (band = min-max), {challenges} challenges per prover", fontweight='bold', fontsize=14)
     figure.savefig(path, dpi=160)
     plt.close(figure)
 

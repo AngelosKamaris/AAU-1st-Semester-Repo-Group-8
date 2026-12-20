@@ -1,24 +1,21 @@
-"""Nested Hellman attack on the paired construction (stage 3).
+"""Multi-table nested paired Hellman attack construction.
 
-PoSpace 3 asks for a pair (x, x') with f(x') = pi(f(x)) and g(x, x') = y, where pi flips every bit.
-
-The nested attack uses two Hellman tables:
-
-  inner table: chains x -> f(x) -> f(f(x)) ... that invert f.
-        Given x it returns a partner x' with f(x') = pi(f(x)), so the prover can evaluate F(x) = g(x, x') without storing any list of pairs.
-  outer table: chains x -> F(x) -> F(F(x)) ... that invert F, i.e. answer the challenge.
-        Every outer step costs one inner inversion and one g query.
+Nested version:
+    - Two layers: inner and outer tables, each with their own salts, chains, and lengths.
+    - The inner tables invert f, the outer tables invert F(x) = g(x, partner(x)) where the partner comes from an inner inversion.
+    - Inner cost per outer step ~ L_in^2 and outer ~ L_out^2, so S^4 T ~ N^4 with L_in = L_out.
 """
 
-
 import random
-from math import inf
-from typing import Callable, Optional, TypeVar
+from math import ceil, inf
+from typing import Callable, Optional
 
 from pos.functions import pi
-from pos.provers.hellman import DEFAULT_CHAIN_LENGTH, HellmanPlot, HellmanProver
 from pos.schemes.nested import NestedScheme, Witness
+from pos.provers.hellman import DEFAULT_CHAIN_LENGTH, HellmanPlot, HellmanProver
 from pos.schemes.paired import PairedScheme
+
+Step = Callable[[int], tuple[int, Optional[int]]]
 
 DEFAULT_INNER_CHAIN_LENGTH = 4
 
@@ -26,63 +23,67 @@ DEFAULT_INNER_CHAIN_LENGTH = 4
 class _OutOfBudget(Exception):
     """Raised inside an online search when the query budget is used up."""
 
-# A step maps a state to (next state, witness). The witness is None when x has no partner
-#   Inner: step(w) = (f(w), w).  --> The witness is w, which is the preimage we want.
-#   Outer: step(x) = (F(x), x'). --> The witness is the partner x'.
-T = TypeVar("T")
-Step = Callable[[int], tuple[int, Optional[T]]]
+
+def default_tables(length: int) -> int:
+    """t ~ L tables, the classical choice."""
+    return max(1, length)
 
 
-class _NestedHellmanTables(HellmanProver):
-    # Hellman inversion: used by two layers
-    def _search(self, plot: HellmanPlot, length: int, step: Step[T], y: int) -> Optional[tuple[int, T]]:
-        """Hellman inversion of 'step': (x, witness) with step(x) = (y, witness), or None.
-        Walk y forward until it reaches a stored endpoint, then replay the chains that end there.
-        """
-        endpoint = y
-        for replay_steps in range(length, 0, -1):
-            for start in plot.lookup(endpoint) or (): # check every chain that ends at this endpoint
-                x = start
-                for _ in range(replay_steps): # replay_steps = length - steps already taken to reach this endpoint
-                    value, witness = step(x)
-                    if value == y and witness is not None: return x, witness
-                    x = value
-            if replay_steps > 1: endpoint = step(endpoint)[0] # advance the walk one step
-        return None
-
-    def _build_table(self, targets: set[int], forward: Callable[[int], tuple[int, bool]], starts: list[int], length: int, max_chains: int) -> tuple[HellmanPlot, set[int]]:
-        """Store chains that add coverage until 'targets' is fully covered or 'max_chains' is reached.
-        forward(x) returns (next state, whether that value counts as coverage).
-        """
-        uncovered = set(targets)
-        endpoints: dict[int, list[int]] = {}
-        stored = 0
-        for start in starts: # starts: shuffled list of N arbitrary values
-            if stored >= max_chains or not uncovered: break
-            before = len(uncovered)
-            x = start
-            for _ in range(length):
-                x, counts = forward(x)
-                if counts: uncovered.discard(x)
-            if len(uncovered) == before: continue  # adds nothing new (not worth storing)
-            endpoints.setdefault(x, []).append(start) # stores (x_0, x_{length}), keyed by x_{length}
-            stored += 1
-        return HellmanPlot(endpoints, entry_bits=2 * self.scheme.params.n_bits), uncovered
+def default_chains(N: int, length: int) -> int:
+    """m ~ N / L^2 chains per table (m L^2 ~ N: a table covers ~ 1/L of the space before merges dominate)."""
+    return max(1, ceil(N / (length * length)))
 
 
-class PairedNestedHellmanProver(_NestedHellmanTables):
+def make_salts(rng: random.Random, N: int, count: int) -> list[int]:
+    """Distinct salts s_0 = 0, s_1, ...: table i iterates h(x) xor s_i."""
+    return [0] + rng.sample(range(1, N), min(count - 1, N - 1)) if count > 1 else [0]
+
+
+def build_plot(rng: random.Random, N: int, chains: int, length: int, entry_bits: int,
+               forward: Callable[[int, int], tuple[int, Optional[int]]], salt: int,
+               covered: set[int]) -> HellmanPlot:
+    """m chains from distinct random starts. forward(x, salt) = (next state, covered value or None).
+    The value covered by a step is added to 'covered' (it is exactly what the online search can invert)."""
+    endpoints: dict[int, list[int]] = {}
+    for start in rng.sample(range(N), min(chains, N)):
+        x = start
+        for _ in range(length):
+            x, value = forward(x, salt)
+            if value is not None: covered.add(value)
+        endpoints.setdefault(x, []).append(start)
+    return HellmanPlot(endpoints, entry_bits)
+
+
+class PairedNestedHellmanProver(HellmanProver):
+    """Classical nested Hellman on the paired construction (answer: (x, x') with f(x') = pi(f(x)), g(x, x') = y)."""
+
     scheme: PairedScheme
 
-    def __init__(self, scheme: PairedScheme, fraction: Optional[float] = None, online_query_budget: Optional[int] = None,
-                 chain_length: int = DEFAULT_CHAIN_LENGTH, inner_chain_length: int = DEFAULT_INNER_CHAIN_LENGTH) -> None:
-
+    def __init__(self, scheme: PairedScheme, online_query_budget: Optional[int] = None,
+                 chain_length: int = DEFAULT_CHAIN_LENGTH, inner_chain_length: int = DEFAULT_INNER_CHAIN_LENGTH,
+                 tables: Optional[int] = None, chains: Optional[int] = None,
+                 inner_tables: Optional[int] = None, inner_chains: Optional[int] = None) -> None:
         if not isinstance(scheme, PairedScheme): raise ValueError("the nested Hellman prover requires the paired scheme")
-        super().__init__(scheme, fraction, online_query_budget, chain_length)
+        super().__init__(scheme, None, online_query_budget, chain_length)
         if type(inner_chain_length) is not int or inner_chain_length < 1: raise ValueError("inner_chain_length must be a positive integer")
         self.inner_chain_length = inner_chain_length
         self._limit: float = inf  # value of self.queries at which an online search stops
-        storage = "unrestricted" if fraction is None else f"{fraction:.0%} storage"
-        self.name = f"nested-hellman({storage}, chains {inner_chain_length}/{chain_length})"
+
+        N = scheme.params.N
+        self.tables = default_tables(chain_length) if tables is None else tables
+        self.chains = default_chains(N, chain_length) if chains is None else chains
+        self.inner_tables = default_tables(inner_chain_length) if inner_tables is None else inner_tables
+        self.inner_chains = default_chains(N, inner_chain_length) if inner_chains is None else inner_chains
+        if min(self.tables, self.chains, self.inner_tables, self.inner_chains) < 1:
+            raise ValueError("tables and chains must be positive")
+        self.inner_plots: list[HellmanPlot] = []
+        self.plots: list[HellmanPlot] = []
+        self.inner_salts: list[int] = []
+        self.salts: list[int] = []
+        self.covered: set[int] = set()
+        self._memo: dict[int, Optional[int]] = {}  # target -> partner (or None); per challenge online
+        self.name = (f"nested-hellman(inner L={inner_chain_length} t={self.inner_tables} m={self.inner_chains}, "
+                     f"outer L={chain_length} t={self.tables} m={self.chains})")
 
     # counted oracle access
     def _f(self, x: int) -> int:
@@ -93,197 +94,239 @@ class PairedNestedHellmanProver(_NestedHellmanTables):
         if self.queries >= self._limit: raise _OutOfBudget
         return self.f.g(x, partner)
 
-    def _inner_step(self, x: int) -> tuple[int, Optional[int]]:
-        """Inner layer's function: (f(x), x). The witness is the preimage we want."""
-        return self._f(x), x
+    # Hellman inversion: used by both layers
+    def _search(self, plot: HellmanPlot, length: int, step: Step, y: int) -> Optional[tuple[int, int]]:
+        """(x, witness) with step(x) = (y, witness), or None.
+        Walk y forward until it reaches a stored endpoint, then replay the chains that end there."""
+        endpoint = y
+        for replay_steps in range(length, 0, -1):
+            for start in plot.lookup(endpoint) or ():
+                x = start
+                for _ in range(replay_steps):
+                    value, witness = step(x)
+                    if value == y and witness is not None: return x, witness
+                    x = value
+            if replay_steps > 1: endpoint = step(endpoint)[0]
+        return None
 
+    # inner layer: partner by salted Hellman inversion of f
     def _partner(self, x: int) -> Optional[int]:
-        """Inner layer: some x' with f(x') = pi(f(x)), or None if there is none."""
-        target = pi(self._f(x), self.scheme.params.n_bits) # t = pi(f(x))
-        found = self._search(self.inner, self.inner_chain_length, self._inner_step, target)
-        # found[0] is the preimage w with f(w) = t, so partner(x) = w
-        return None if found is None else found[0]
+        """Some x' with f(x') = pi(f(x)), or None if no inner table finds one (deterministic given the tables)."""
+        target = pi(self._f(x), self.scheme.params.n_bits)
+        if target in self._memo: return self._memo[target]
+        partner = None
+        for salt, plot in zip(self.inner_salts, self.inner_plots):
+            found = self._search(plot, self.inner_chain_length, lambda w, s=salt: (self._f(w) ^ s, w), target ^ salt)
+            if found is not None:
+                partner = found[0]
+                break
+        self._memo[target] = partner
+        return partner
 
-    def _step(self, x: int) -> tuple[int, Optional[int]]:
-        """Outer layer's function F: (g(x, partner), partner), or (g(x, x), None)."""
-        partner = self._partner(x)
-        return self._g(x, x if partner is None else partner), partner
+    def _setup_step(self, x: int, salt: int, cache: dict) -> tuple[int, Optional[int]]:
+        """Outer chain step during setup: (F(x) xor salt, F(x) if x has a found partner else None)."""
+        if x not in cache:
+            partner = self._partner(x)
+            cache[x] = (self._g(x, x if partner is None else partner), partner)
+        value, partner = cache[x]
+        return value ^ salt, (value if partner is not None else None)
 
-    # initialization
     def setup(self) -> None:
         params = self.scheme.params
         n_bits, N = params.n_bits, params.N
         self._limit = inf
+        self._memo = {}
         entry_bits = 2 * n_bits
-
-        # One pass over f: outputs[x] = f(x); buckets[v] = all x with f(x) = v
         outputs = [self._f(x) for x in range(N)]
         buckets: dict[int, list[int]] = {}
         for x, output in enumerate(outputs): buckets.setdefault(output, []).append(x)
-        # The inner table: invert pi(f(x)) for every x that has a partner.
-        # The set of t values the inner table must be able to invert
-        targets = {output for output in buckets if pi(output, n_bits) in buckets}
-
-        # The outer table should answer every y in 'answerable':
-        # set of challenges y with a valid answer (x, x') with f(x') = pi(f(x)) and g(x, x') = y
         answerable = {self._g(x, partner) for x in range(N) for partner in buckets.get(pi(outputs[x], n_bits), ())}
+        self.reach_count = len({self._g(x, buckets[pi(outputs[x], n_bits)][0]) for x in range(N) if pi(outputs[x], n_bits) in buckets})
+        self.answerable_set, self.answerable_count = answerable, len(answerable)
         self.honest_storage_bits = len(answerable) * 3 * n_bits
-        self.answerable_count = len(answerable)
 
-        available = N * 2 if self.fraction is None else int(self.fraction * self.honest_storage_bits) // entry_bits
-        if available == 0:
-            self.inner = self.plot = HellmanPlot({}, entry_bits)
-            self.coverage = 0.0 if answerable else 1.0
-            return
+        rng = random.Random(params.seed ^ 0x7AB1E) # pseudorandom salts for the tables
+        self.inner_salts = make_salts(rng, N, self.inner_tables)
+        scratch: set[int] = set()
+        inner_forward = lambda x, salt: (outputs[x] ^ salt, None)
+        self.inner_plots = [build_plot(rng, N, self.inner_chains, self.inner_chain_length, entry_bits, inner_forward, s, scratch) for s in self.inner_salts]
+        self.salts = make_salts(rng, N, self.tables)
+        self.covered, cache = set(), {}
+        outer_forward = lambda x, salt: self._setup_step(x, salt, cache)
+        self.plots = [build_plot(rng, N, self.chains, self.chain_length, entry_bits, outer_forward, s, self.covered) for s in self.salts]
+        self.plot = self.plots[0]
+        self.coverage = len(self.covered) / len(answerable) if answerable else 1.0
+        # exact set of labels this prover's F can produce (inner failures included)
+        self.reachable_set = set()
+        for x in range(N):
+            partner = self._partner(x)
+            if partner is not None: self.reachable_set.add(self.f.g(x, partner))
+        self.reachable_count = len(self.reachable_set)
+        self._memo = {}
 
-        rng = random.Random(params.seed)
-        # inner chains: every step counts as coverage, but only values in 'targets' reduce the uncovered set
-        self.inner, _ = self._build_table(
-            targets, lambda x: (outputs[x], True), rng.sample(range(N), N),
-            self.inner_chain_length, max_chains=min(N, available),
-        )
-
-        # max_chains: storage budget left for the outer table
-        max_chains = min(N, available - len(self.inner))
-        if max_chains:
-            # Evaluating F once per input lets the build walk chains without repeating inner inversions.
-            # The values are the ones the online search computes, because the inner table is already fixed.
-            steps = [self._step(x) for x in range(N)]
-            # build the outer chains: a value counts only if it came from a real partner
-            self.plot, uncovered = self._build_table(
-                answerable, lambda x: (steps[x][0], steps[x][1] is not None),
-                rng.sample(range(N), N), self.chain_length, max_chains,
-            )
-        else: self.plot, uncovered = HellmanPlot({}, entry_bits), set(answerable)
-        # coverage = share of answerable challenges that lie on a stored outer chain
-        self.coverage = 1 - len(uncovered) / len(answerable) if answerable else 1.0
-
-    # online: one challenge at a time
     def answer(self, y: int) -> Optional[tuple[int, int]]:
-        """Return (x, x') with f(x') = pi(f(x)) and g(x, x') = y, or None if not found."""
-        if not self.scheme.is_domain_element(y) or not self.plot: return None
+        if not self.scheme.is_domain_element(y): return None
         self._limit = inf if self.online_query_budget is None else self.queries + self.online_query_budget
-        # invert F at y using the outer table
-        # every evaluation of F (each _step call) runs an inner search over the inner table
-        try: return self._search(self.plot, self.chain_length, self._step, y)
+        self._memo = {}
+        try:
+            for salt, plot in zip(self.salts, self.plots):
+                step = lambda x, s=salt: self._outer(x, s)
+                found = self._search(plot, self.chain_length, step, y ^ salt)
+                if found is not None: return found
+            return None
         except _OutOfBudget: return None
-        finally: self._limit = inf
+        finally: self._limit, self._memo = inf, {}
 
-    # reporting
-    def storage_bits(self) -> int: # each chain costs 2n bits
-        return self.inner.storage_bits() + self.plot.storage_bits()
+    def _outer(self, x: int, salt: int) -> tuple[int, Optional[int]]:
+        partner = self._partner(x)
+        return self._g(x, x if partner is None else partner) ^ salt, partner
+
+    def storage_bits(self) -> int:
+        return self.inner_storage_bits + self.outer_storage_bits
 
     @property
     def inner_storage_bits(self) -> int:
-        return self.inner.storage_bits()
+        return sum(plot.storage_bits() for plot in self.inner_plots)
 
     @property
     def outer_storage_bits(self) -> int:
-        return self.plot.storage_bits()
+        return sum(plot.storage_bits() for plot in self.plots)
 
 
-class RecursiveNestedHellmanProver(_NestedHellmanTables):
-    """Apply the paired prover's inner/outer construction at every Stage 4 level."""
+class RecursivePairedNestedHellmanProver(HellmanProver):
+    """Multi-table Hellman applied at every Stage 4 level.
+
+    Level 1 inverts f. Level l >= 2 inverts F_l(x) = hash_pair(l, x, anchor), where anchor comes from inverting level l-1 at pi(label_{l-1}(x)). 
+    Every level has its own t_l salted tables of m_l chains of length L_l. The top level answers the challenge.
+    """
 
     scheme: NestedScheme
 
-    def __init__(
-        self, scheme: NestedScheme, fraction: float | None = None,
-        online_query_budget: int | None = None, chain_length: int = DEFAULT_CHAIN_LENGTH,
-        inner_chain_length: int = DEFAULT_INNER_CHAIN_LENGTH,
-    ) -> None:
-        super().__init__(scheme, fraction, online_query_budget, chain_length)
-        if type(inner_chain_length) is not int or inner_chain_length < 1:
-            raise ValueError("inner_chain_length must be a positive integer")
-        self.inner_chain_length = inner_chain_length
-        self._limit = inf
-        storage = "unrestricted" if fraction is None else f"{fraction:.0%} storage"
-        self.name = f"nested-hellman({storage}, chains {inner_chain_length}/{chain_length})"
+    def __init__(self, scheme: NestedScheme, online_query_budget: Optional[int] = None,
+                 chain_length: int = DEFAULT_CHAIN_LENGTH, inner_chain_length: int = DEFAULT_INNER_CHAIN_LENGTH,
+                 lengths: Optional[list[int]] = None, tables: Optional[list[int]] = None,
+                 chains: Optional[list[int]] = None) -> None:
+        super().__init__(scheme, None, online_query_budget, chain_length)
+        k, N = scheme.k, scheme.params.N
+        # per-level parameters, index 0 = level 1; default: inner length below the top level
+        self.lengths = lengths or [inner_chain_length] * (k - 1) + [chain_length]
+        self.tables_per_level = tables or [default_tables(L) for L in self.lengths]
+        self.chains_per_level = chains or [default_chains(N, L) for L in self.lengths]
+        if not (len(self.lengths) == len(self.tables_per_level) == len(self.chains_per_level) == k):
+            raise ValueError("per-level lists must have length k")
+        if min(self.lengths + self.tables_per_level + self.chains_per_level) < 1:
+            raise ValueError("lengths, tables and chains must be positive")
+        self._limit: float = inf
+        self.plots: list[list[HellmanPlot]] = []   # plots[l-1][i] = i-th salted table of level l
+        self.salts: list[list[int]] = []
+        self.covered: list[set[int]] = []
+        self._cache: list[dict] = [{} for _ in range(k)]   # level-1 -> {x: (value, witness)}
+        self._memo: dict[tuple[int, int], Optional[tuple[int, Witness]]] = {}
+        self.name = "nested-hellman(" + ", ".join(f"L{l+1}: L={L} t={t} m={m}" for l, (L, t, m) in
+            enumerate(zip(self.lengths, self.tables_per_level, self.chains_per_level))) + ")"
 
-    def _length(self, level: int) -> int:
-        return self.chain_length if level == self.scheme.k else self.inner_chain_length
-
-    def _join_step(
-        self, level: int, x: int, previous: Step[Witness],
-    ) -> tuple[int, Witness | None]:
-        label, left = previous(x)
-        if left is not None:
-            target = pi(label, self.scheme.params.n_bits)
-            partner = self._search(self.tables[level - 2], self._length(level - 1), previous, target)
-            if partner is not None:
-                anchor, right = partner
-                return self._hash_pair(level, x, anchor), (left, right)
-        # Keep chains traversable through anchors that lack a witness.
-        return self._hash_pair(level, x, x), None
-
+    # counted oracle access
     def _check_budget(self) -> None:
-        if self._limit != inf and self.queries >= self._limit:
-            raise _OutOfBudget
+        if self.queries >= self._limit: raise _OutOfBudget
 
     def _hash_pair(self, level: int, x: int, partner: int) -> int:
         self._check_budget()
         return self.f.hash_pair(level, x, partner)
 
-    def _step(self, level: int, x: int) -> tuple[int, Witness | None]:
+    # Hellman inversion: used by every level
+    def _search(self, plot: HellmanPlot, length: int, step: Step, y: int) -> Optional[tuple[int, Witness]]:
+        """(x, witness) with step(x) = (y, witness), or None.
+        Walk y forward until it reaches a stored endpoint, then replay the chains that end there."""
+        endpoint = y
+        for replay_steps in range(length, 0, -1):
+            for start in plot.lookup(endpoint) or ():
+                x = start
+                for _ in range(replay_steps):
+                    value, witness = step(x)
+                    if value == y and witness is not None: return x, witness
+                    x = value
+            if replay_steps > 1: endpoint = step(endpoint)[0]
+        return None
+
+    # unsalted level function: (value, witness). Deterministic once tables below 'level' are fixed.
+    def _step(self, level: int, x: int) -> tuple[int, Optional[Witness]]:
+        cache = self._cache[level - 1]
+        if x in cache: return cache[x]
         if level == 1:
             self._check_budget()
-            return self.f.f(x), x
-        return self._join_step(level, x, lambda anchor: self._step(level - 1, anchor))
+            result = (self.f.f(x), x)
+        else:
+            label, left = self._step(level - 1, x)
+            result = None
+            if left is not None:
+                found = self._invert(level - 1, pi(label, self.scheme.params.n_bits))
+                if found is not None:
+                    anchor, right = found
+                    result = (self._hash_pair(level, x, anchor), (left, right))
+            if result is None:  # keep chains traversable through anchors that lack a witness
+                result = (self._hash_pair(level, x, x), None)
+        cache[x] = result
+        return result
+
+    def _salted(self, level: int, x: int, salt: int) -> tuple[int, Optional[Witness]]:
+        value, witness = self._step(level, x)
+        return value ^ salt, witness
+
+    # inversion of one level: try each salted table in turn
+    def _invert(self, level: int, y: int) -> Optional[tuple[int, Witness]]:
+        key = (level, y)
+        if key in self._memo: return self._memo[key]
+        found = None
+        for salt, plot in zip(self.salts[level - 1], self.plots[level - 1]):
+            found = self._search(plot, self.lengths[level - 1], lambda x, s=salt: self._salted(level, x, s), y ^ salt)
+            if found is not None: break
+        self._memo[key] = found
+        return found
 
     def setup(self) -> None:
         params = self.scheme.params
+        N, entry_bits = params.N, 2 * params.n_bits
+        self._limit = inf
+        self._memo = {}
+        self._cache = [{} for _ in range(self.scheme.k)]
         honest_plot = self.scheme.build_plot(self.f)
         self.answerable_count = len(honest_plot)
         self.honest_storage_bits = honest_plot.storage_bits()
         del honest_plot
 
-        entry_bits = 2 * params.n_bits
-        available = None if self.fraction is None else int(self.fraction * self.honest_storage_bits) // entry_bits
-        self.tables: list[HellmanPlot] = []
-        rng = random.Random(params.seed)
-        covered = 0
-        steps: list[tuple[int, Witness | None]] = []
-        for level in range(1, self.scheme.k + 1):
-            if available == 0:
-                self.tables.append(HellmanPlot({}, entry_bits))
-                covered = 0
-                continue
-            if level == 1:
-                steps = [self._step(level, x) for x in range(params.N)]
-            else:
-                previous = steps
-                steps = [self._join_step(level, x, previous.__getitem__) for x in range(params.N)]
+        rng = random.Random(params.seed ^ 0x7AB1E)
+        self.plots, self.salts, self.covered = [], [], []
+        for level in range(1, self.scheme.k + 1):   # lower levels must be final before level l is built
+            salts = make_salts(rng, N, self.tables_per_level[level - 1])
+            covered: set[int] = set()
 
-            targets = {label for label, witness in steps if witness is not None}
+            def forward(x: int, salt: int, level=level) -> tuple[int, Optional[int]]:
+                value, witness = self._step(level, x)
+                return value ^ salt, (value if witness is not None else None)
 
-            def forward(x: int) -> tuple[int, bool]:
-                label, witness = steps[x]
-                return label, witness is not None
+            plots = [build_plot(rng, N, self.chains_per_level[level - 1], self.lengths[level - 1], entry_bits, forward, s, covered) for s in salts]
+            self.salts.append(salts); self.plots.append(plots); self.covered.append(covered)
 
-            table, uncovered = self._build_table(
-                targets, forward, rng.sample(range(params.N), params.N), self._length(level),
-                max_chains=min(available, params.N) if available is not None else params.N,
-            )
-            self.tables.append(table)
-            covered = len(targets) - len(uncovered)
-            if available is not None:
-                available -= len(table)
+        self.plot = self.plots[-1][0]
+        self.coverage = len(self.covered[-1]) / self.answerable_count if self.answerable_count else 1.0
+        self._memo = {}
+        self._cache = [{} for _ in range(self.scheme.k)]   # online queries must be paid for
 
-        self.plot = self.tables[-1]
-        self.coverage = covered / self.answerable_count if self.answerable_count else 1.0
-
-    def answer(self, y: int) -> Witness | None:
-        if not self.scheme.is_domain_element(y) or not self.plot:
-            return None
+    def answer(self, y: int) -> Optional[Witness]:
+        if not self.scheme.is_domain_element(y): return None
         self._limit = inf if self.online_query_budget is None else self.queries + self.online_query_budget
-        level = self.scheme.k
+        self._memo = {}
+        self._cache = [{} for _ in range(self.scheme.k)]
         try:
-            found = self._search(self.plot, self.chain_length, lambda x: self._step(level, x), y)
+            found = self._invert(self.scheme.k, y)
             return None if found is None else found[1]
-        except _OutOfBudget:
-            return None
+        except _OutOfBudget: return None
         finally:
-            self._limit = inf
+            self._limit, self._memo = inf, {}
+            self._cache = [{} for _ in range(self.scheme.k)]
 
     def storage_bits(self) -> int:
-        return sum(table.storage_bits() for table in self.tables)
+        return sum(p.storage_bits() for level in self.plots for p in level)
+
+    def level_storage_bits(self, level: int) -> int:
+        return sum(p.storage_bits() for p in self.plots[level - 1])
